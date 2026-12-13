@@ -11,10 +11,10 @@ See [PROJECT.md](PROJECT.md) for scope, roles and decisions. This file covers **
 | # | Phase | Goal | Main output | Exit gate | Rough time |
 |---|---|---|---|---|---|
 | 1 | Define | Agree on what "good" means | `AGENT_BRIEF.md` | Success metrics and scope signed off | ~1 hour of your decisions |
-| 2 | Design | Freeze the contracts and the review experience before writing code | `DESIGN_DOC.md` | Schemas, review screen, prompts v0 and the Opik decision are fixed | 2–3 hours |
-| 3 | Build | One story runs end to end, traced and scored | Code: pipeline, tracing, starter evals, agents tuned one by one, Desk MCP | A real story goes from `assign_story` to `approve`, visible in Opik | A few hours with a coding agent |
+| 2 | Design | Freeze the contracts and the review experience before writing code | `DESIGN_DOC.md` | Schemas, review screen, harness v0, improvement loop rules and the Opik decision are fixed | 2–3 hours |
+| 3 | Build | One story runs end to end, traced and scored | Code: pipeline, tracing, harness repo, starter evals, improvement loop used to tune the agents one by one, Desk MCP | A real story goes from `assign_story` to `approve`, visible in Opik | A few hours with a coding agent |
 | 4 | Evaluate | Grow the starter evals into the full test set and record a baseline | `EVAL_SCORECARD.md` | Baseline meets the thresholds set in Phase 1 | Half a day to a day, mostly checking the test set |
-| 5 | Operate | Use it every day and improve it in rounds | `OPS_RUNBOOK.md` | 2 weeks of real use, at least 2 improvement rounds | 2 weeks of real use |
+| 5 | Operate | Use it every day and improve it one failure per round | `OPS_RUNBOOK.md` | 2 weeks of real use, at least 2 improvement rounds | 2 weeks of real use |
 | 6 | Expand (v2) | Better interfaces and new output formats | Web app, magazine skill | Driven by needs found in Phase 5 | Later |
 
 Times assume the code is written with a coding agent, so writing code is not the slow part. The time goes into three things a coding agent can't do for you: your decisions (Phases 1–2), checking that the test stories and their facts are right (Phase 4), and real use on real stories (Phase 5), which is set by the calendar, not by build speed.
@@ -22,8 +22,10 @@ Times assume the code is written with a coding agent, so writing code is not the
 ```
 Define ─► Design ─► Build ──────────────────► Evaluate ─► Operate ─► Expand (v2)
                     3a skeleton + tracing      ▲            │
-                    3b foundation + evals      └── improvement loop ──┘
-                    3c agents one by one
+                    3b foundation + harness    └── improvement loop ──┘
+                      repo + starter evals
+                    3c improvement loop,
+                      agents tuned one by one
                     3d Desk MCP
 ```
 
@@ -33,7 +35,10 @@ Define ─► Design ─► Build ───────────────�
 |---|---|---|
 | Review experience (what the editor sees for each draft) | Designed in Phase 2 | Built into the Desk in 3d, then the web app in Phase 6 |
 | Desk (editor's screen): MCP server | 3d | Phase 6: web app tab |
-| Control room (agent owner's screen): Opik | 3a, from the first agent call | Phase 6: web app tab |
+| Control room, traces, evals and cost (agent owner's screen): Opik | 3a, from the first agent call | Phase 6: web app tabs |
+| Control room, Improve, Harness and Lessons | 3c as a command, with GitHub pull requests as the review screen | Phase 6: web app tabs, as in the approved mock |
+| Harness repo (all prompts, guardrails, skills, reference files and lessons) | 3b | Changes only by pull request |
+| Improvement loop | 3c | Phase 5: runs on real failures |
 | Tracing | 3a, from the first agent call | Cost and guardrails added in 3b, editor decisions in 3d |
 | Evals | 3b: starter set of about 5 stories with automatic checks | Phase 4: full golden set and hold-out; Phase 5: grows from real feedback |
 
@@ -72,24 +77,26 @@ Define ─► Design ─► Build ───────────────�
 | Agent specs | For each of Researcher, Writer and Editor: role prompt v0, input schema, output schema, tools, and failure behaviour |
 | Research brief format | How each claim is tagged with its source (URL, title, date fetched, quote) |
 | Editor flags | Flag types (legal, sensitivity, unverified claim, style) and severity levels |
-| Run record | Fields: id, state, assignment, each agent's output, prompt versions, flags, feedback, cost, timestamps |
+| Run record | Fields: id, state, assignment, each agent's output, harness commit, flags, feedback, cost, timestamps |
 | State machine | `assigned → researching → drafting → editing → awaiting_approval → approved / reworking / killed`, with the allowed transitions and what rework sends back to which agent |
 | Review experience | What the editor sees for each draft: the article, its sources beside each claim, the flags and their severity, and what each agent produced. What a rework note looks like and which agent it goes to. Sketched as a mock of the `get_run` output |
 | Desk MCP tools | Inputs and outputs for `assign_story`, `get_run`, `list_runs`, `approve`, `rework`, `kill` |
+| Harness layout | The repo's file tree: a system prompt, guardrails, tool guidance and skills per agent, the article template, style guide, risk checklist, and lessons per story type (civic, transport, weather, crime, events). Which files the improver may edit (harness files only) |
+| Improvement loop | The inbox sources, the 4 re-runs and 3 improver sessions per round, the blind comparison, the adoption rules (better on the test set, no worse on the hold-out), and what a lesson looks like. The Improve, Harness and Lessons screens as shown in the mock |
 | Eval checks | The automatic checks (claim sourcing, layout and word limits, risk flagging) and the pass mark for each |
 | Guardrails | Claim-source check, injection check on fetched pages, step limit, budget limit per run |
 | Stack | Model and provider, agent framework (or plain SDK calls), run store (SQLite to start), web search tool |
-| Opik spike | Confirm it covers tracing, evals, prompt versions, cost and feedback. Choose self-hosted or cloud |
+| Opik spike | Confirm it covers tracing, evals, cost and feedback. Choose self-hosted or cloud |
 
 **Deliverable:** `DESIGN_DOC.md`, including a style guide and the legal and sensitivity checklist for the Editor agent.
 
-**Exit gate:** schemas, the state machine and the review experience are frozen, prompts v0 exist, and Opik is either confirmed or replaced.
+**Exit gate:** schemas, the state machine and the review experience are frozen, harness v0 files exist, the improvement loop rules are written, and Opik is either confirmed or replaced.
 
 ---
 
 ## Phase 3: Build
 
-All three agents are wired together first as rough versions, then improved one at a time. Tracing is on from the first agent call, and a small eval set is in place before any agent is tuned, so every change is scored. Each slice ends in something that runs.
+All three agents are wired together first as rough versions, then improved one at a time with the improvement loop. Tracing is on from the first agent call, and a small eval set is in place before any agent is tuned, so every change is scored. Each slice ends in something that runs.
 
 ### 3a. Skeleton pipeline, traced
 - Run store (SQLite) and the state machine.
@@ -104,28 +111,36 @@ All three agents are wired together first as rough versions, then improved one a
 ### 3b. Foundation layer and starter evals
 - Cost and latency logged per agent and per run.
 - Guardrails run on every step, with their results logged.
-- Prompt registry: versioned prompts per agent, each run pinned to the versions it used.
+- Harness repo: every prompt, guardrail, tool guide, skill and reference file as a file, with each run pinned to the commit it used. Rollback is a revert.
 - Starter eval set: about 5 Bangalore stories, including at least one with a planted legal or sensitivity risk.
 - The automatic eval checks from Phase 2, runnable with one command and logged to Opik.
 - Saved inputs for each agent (research briefs, drafts), so an agent can be tested on its own.
 
 **Done when:** one command runs the starter set and reports the scores, cost and guardrail hits for each agent.
 
-### 3c. Agents improved one by one
-In pipeline order, because each agent depends on the quality of the one before it:
+### 3c. Improvement loop, used to tune the agents one by one
+Build the loop described in PROJECT.md as a command, then use it on the starter set:
+- Improvement inbox: failed evals and guardrail blocks now, with rework notes and kill reasons added in 3d.
+- Reference run, two candidate edits (one general, one for the story type), a re-run of each, and a composed diff.
+- Blind comparison of the reference and proposed outputs, with the owner's pick.
+- Regression check on the test set and the hold-out. Budget cap of 4 story re-runs and 3 improver sessions per round.
+- Output as a pull request on the harness repo, with the root cause, the diff and the scores in its description. The loop never merges.
+- Lessons saved per story type after adoption, read by the agents.
+
+Then run it in pipeline order, because each agent depends on the one before it:
 1. **Researcher:** scored on claim sourcing.
 2. **Writer:** fed saved, known-good research briefs, and scored on layout, word limits and faithfulness to the brief.
 3. **Editor:** fed saved drafts, including ones with planted risks, and scored on flag recall.
 
-Testing each agent on saved inputs means a better score comes from that agent's change, not from different inputs upstream. Change one prompt at a time and save each as a new version.
+Testing each agent on saved inputs means a better score comes from that agent's change, not from different inputs upstream. One change per round.
 
-**Done when:** each agent passes its checks on the starter set.
+**Done when:** at least one adopted change per agent, each shown by a better test-set score and a hold-out that did not get worse, and each agent passes its checks on the starter set.
 
 ### 3d. Desk MCP server
 - The six Desk tools, on top of the same core.
 - `get_run` shows the review experience designed in Phase 2.
 - `approve` refuses unless the run is in `awaiting_approval`, and it shows any open flags first.
-- Go, rework and kill decisions are logged against the trace.
+- Go, rework and kill decisions are logged against the trace. Rework notes and kill reasons also go to the improvement inbox.
 - Tested from Claude Code and one other client.
 
 **Done when:** the editor can assign, review, rework and approve a story without touching the CLI.
@@ -140,7 +155,7 @@ Testing each agent on saved inputs means a better score comes from that agent's 
 
 **Work**
 - Golden test set: grow the starter set to 15–20 Bangalore stories covering civic, transport, weather, crime and events, including some with planted legal or sensitivity risks.
-- Hold-out set: 5 stories that are never used for tuning.
+- Hold-out set: 5 stories that are never used to write harness edits. Every improvement proposal is checked against it.
 - Eval checks:
   - Claim sourcing (automatic: every claim has a source, and the source supports it)
   - Layout and word limits (automatic)
@@ -160,15 +175,17 @@ Testing each agent on saved inputs means a better score comes from that agent's 
 
 **Work**
 - Daily use: assign real stories through the Desk, then approve, rework or kill.
-- Improvement rounds, following the loop in PROJECT.md:
-  1. Review the week's rework notes, kill reasons and guardrail hits.
-  2. Change one prompt and save it as a new version.
-  3. Compare new against old on the test set.
-  4. Promote it or roll it back.
+- Improvement rounds, following the loop in PROJECT.md. Each week:
+  1. Check the Overview against the Phase 1 targets.
+  2. Pick one failure from the improvement inbox. The others wait.
+  3. Run the loop, which costs about $2 and 10 minutes. Review the root cause, the diff and the regression check, and pick between the blind outputs.
+  4. Merge the pull request or reject it. After a merge, a lesson is saved for that story type.
+  5. Retire any lesson that is no longer true.
 - Feedback to test set: add reworked or killed stories to the golden set.
+- Edit harness files directly when you already know the fix: a branch, an eval run, then a pull request.
 - Watch cost, latency and guardrail hits in Opik.
 
-**Deliverable:** `OPS_RUNBOOK.md`, covering how to run it, what to watch, how to roll back a prompt and what to do when a source site or the model API fails.
+**Deliverable:** `OPS_RUNBOOK.md`, covering how to run it, what to watch, how to roll back a harness change (revert the merge), how to retire a lesson and what to do when a source site or the model API fails.
 
 **Exit gate:** 2 weeks of real use and at least 2 completed improvement rounds, with the results logged.
 
@@ -180,7 +197,7 @@ Started only when Phase 5 shows the need.
 
 | Item | Why | Dependency |
 |---|---|---|
-| Web app with Desk and Control room tabs | Reviewing drafts and traces in one screen, instead of MCP plus Opik | Stable core and run store |
+| Web app with Desk and Control room tabs | Reviewing drafts, traces and improvement proposals in one screen, instead of MCP, Opik and pull requests. Control room tabs: Overview, Improve, Harness, Lessons, Run trace, Evals | Stable core and run store, and the approved mock |
 | Magazine skill | Turn an approved article into a digital magazine page | **Blocked** until the reference design is accessible |
 | City Editor agent | Pitches stories instead of the human picking every one | Enough approved stories to learn what gets picked |
 | More sections or cities | Wider coverage | Evals extended to the new section |
@@ -193,7 +210,7 @@ Started only when Phase 5 shows the need.
 |---|---|
 | M1: Brief and design signed off | Phases 1–2 |
 | M2: First traced story end to end from the CLI | Phase 3a |
-| M3: Starter evals running, all three agents passing | Phases 3b–3c |
+| M3: Starter evals running, and one adopted change per agent from the improvement loop | Phases 3b–3c |
 | M4: First story approved through the Desk | Phase 3d |
 | M5: Baseline scorecard | Phase 4 |
 | M6: Two improvement rounds done | Phase 5 |
@@ -208,8 +225,11 @@ Started only when Phase 5 shows the need.
 | Weak or paywalled local sources | Thin research briefs | Curate a list of trusted Bangalore sources in Phase 2 |
 | Prompt injection from fetched pages | The agent follows instructions in a web page | Injection check on fetched content, with tool output treated as data |
 | Opik doesn't cover everything | Foundation layer has gaps | Spike in Phase 2 before building on it |
-| Small test set | Noisy comparisons between prompt versions | Act only on clear gaps, keep a hold-out, grow the set from real feedback |
+| Small test set | Noisy comparisons between harness versions | Act only on clear gaps, keep a hold-out, grow the set from real feedback |
 | Cost creep across three agents | Each article costs too much | Budget guardrail per run, cost tracked per agent |
+| The improver overfits to the test set | A change looks better but only fits the failures it saw | Hold-out never used to write edits, adopt only clear gaps, one change per round |
+| The improver proposes a bad edit | The harness gets worse | Edits are validated, retried once, then dropped. Every change is a pull request that the owner reads. Rollback is a revert |
+| Improvement rounds cost too much | About $2 and 10 minutes each | Budget cap per round, one failure per round, run only on chosen failures |
 
 ---
 
@@ -220,3 +240,6 @@ Started only when Phase 5 shows the need.
 - Web search provider for the Researcher
 - Opik self-hosted or cloud
 - Final targets for the cost and go-rate metrics
+- Where the harness repo lives: this repo or a separate one
+- Pull requests for adopted changes (the default) or one-click commits
+- The improver model, and whether it differs from the agents' models

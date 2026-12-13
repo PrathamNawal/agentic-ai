@@ -78,18 +78,18 @@ A lean multi-agent system that researches, writes and edits **Bangalore city new
 
 | Block | What it is |
 |---|---|
-| **Run store** | One record per story: state, every agent's output, the prompt versions used, and the editor's feedback |
+| **Run store** | One record per story: state, every agent's output, the harness commit used, and the editor's feedback |
 | **Orchestrator** | Reads the run store and runs the next step: Researcher → Writer → Editor |
 | **Tools per agent** | Researcher: web search and fetch. Writer: article template. Editor: style guide and legal / sensitivity checklist |
 | **Desk** | The editor's interface: assign stories, review drafts with sources and flags, go / rework / kill |
-| **Control room** | The agent owner's interface: watch runs live, inspect traces, cost and guardrails, edit prompts, compare versions |
-| **Foundation layer** | Tracing, evals, cost and latency, guardrails, prompt registry, human feedback |
+| **Control room** | The agent owner's interface: watch runs live, inspect traces, cost and guardrails, work the improvement inbox, review and edit the harness |
+| **Foundation layer** | Tracing, evals, cost and latency, guardrails, harness repo, human feedback |
 
 ```
 Human (editor) ──► Desk ───────┐
                                ├──► Run store ◄──► Orchestrator ──► Researcher → Writer → Editor
 Human (owner) ──► Control room ┘         ▲
-                                         └── Foundation layer: traces, evals, cost, guardrails, prompts, feedback
+                                         └── Foundation layer: traces, evals, cost, guardrails, harness, feedback
 ```
 
 ### Interfaces by version
@@ -103,17 +103,20 @@ The pipeline is built once as a core, and each interface is a thin layer on top 
 
 ### Improvement loop
 
-How the agents get better over time:
+The harness (prompts, guardrails, tool guidance, skills, reference files and per-story-type lessons) is kept as files in a git repo. The loop is inspired by [Harness²](https://github.com/google-research/harness2). One round improves one failure:
 
 ```
-Run stories → Collect feedback → Change one prompt → Compare on test set → Promote or roll back
-     ▲                                                                              │
-     └──────────────────────────────── next round ─────────────────────────────────┘
+Collect failures → Reference run → Propose 2 edits → Probe on the same story → Compose a diff
+       ▲                                                                            │
+       │                                                                            ▼
+Save a lesson ◄── Adopt (pull request) ◄── Check test set and hold-out ◄── Blind select A or B
 ```
 
-- Change one prompt per round and compare on the same fixed test set.
-- Keep a hold-out of stories that are never tuned against.
-- With 10–20 stories, trust only clear gaps.
+- The improver model proposes. You decide, and it never merges.
+- Change one thing per round, and compare on the same fixed test set.
+- Keep a hold-out of stories that are never used to write edits.
+- With 5–20 stories, trust only clear gaps.
+- v1 runs the loop as a command with pull requests as the review screen. The Improve, Harness and Lessons tabs come in v2.
 
 ---
 
@@ -124,6 +127,7 @@ Run stories → Collect feedback → Change one prompt → Compare on test set �
 - **The human holds both editorial chairs:** assignment and final approval.
 - **Core first, interfaces on top:** an MCP server for the Desk and Opik's screens for the Control room in v1, then one web app in v2.
 - **Evals, tracing and cost tracking are in v1**, not added later.
+- **The harness lives in a git repo, and the improvement loop follows Harness².** The improver proposes, you merge.
 - **Opik is the proposed observability stack**, pending verification of what it covers.
 
 ---
@@ -137,8 +141,8 @@ The phase-by-phase plan (Define → Design → Build → Evaluate → Operate �
 - [ ] Define the run store record and run states
 - [ ] Build the core pipeline, orchestrator and Desk MCP server
 - [ ] Set up Opik; build the golden test set and eval checks
-- [ ] Prompt registry with version pinning, and the feedback-to-test-set step
-- [ ] v2: web app with Desk and Control room tabs
+- [ ] Harness repo and the improvement loop, with lessons per story type
+- [ ] v2: web app with Desk and Control room tabs, including the Improve, Harness and Lessons tabs
 - [ ] **Magazine skill:** turn an approved article into a digital magazine page (blocked until the reference design is accessible)
 - [ ] Later: a separate City Editor agent to pitch stories
 
