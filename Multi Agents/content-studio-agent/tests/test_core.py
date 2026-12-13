@@ -260,6 +260,18 @@ def test_bad_database_url_gives_a_plain_reason_without_the_password():
 
     msg = store.check_database("postgresql://postgres.abc:s3cretpw@127.0.0.1:1/postgres")
     assert msg and "s3cretpw" not in msg
-    msg = store.check_database("postgresql://postgres:p@ss#word@db.x.supabase.co:5432/postgres")
-    assert "ss#word" not in msg and "Database said" not in msg  # raw error text could hold pieces of the password
+    msg = store.check_database("postgresql://postgres:p@ss#w/rd?x@127.0.0.1:1/postgres")
+    assert msg and "ss#w" not in msg and "w/rd" not in msg and "p%40ss" not in msg
+    assert "failed to resolve" not in msg  # the URL itself parsed: the special characters were encoded
     assert store.check_database() is None
+
+
+def test_password_special_characters_are_encoded():
+    from content_studio.store import encode_password
+    from sqlalchemy.engine import make_url
+
+    u = make_url(encode_password("postgresql://postgres.ref:p@ss#w/rd?x:y@aws-0-ap-south-1.pooler.supabase.com:5432/postgres"))
+    assert u.username == "postgres.ref" and u.password == "p@ss#w/rd?x:y"
+    assert u.host == "aws-0-ap-south-1.pooler.supabase.com" and u.port == 5432 and u.database == "postgres"
+    assert encode_password("postgresql://u:p%40ss@h:5432/db") == "postgresql://u:p%40ss@h:5432/db"  # already encoded
+    assert encode_password("sqlite:///x.db") == "sqlite:///x.db"

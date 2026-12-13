@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import re
 import uuid
+from urllib.parse import quote, unquote
 from datetime import datetime, timezone
 from functools import lru_cache
 
@@ -141,7 +142,26 @@ TABLES = [t.__tablename__ for t in (RunRow, SpanRow, FailureRow, ProposalRow, Ha
 
 
 @lru_cache(maxsize=4)
+def encode_password(url: str) -> str:
+    """Percent-encode the password so @ # / ? : in it don't break the URL.
+
+    The host part never contains "@", so the last "@" ends the password, and the
+    first ":" after the user name starts it. An already-encoded password is kept.
+    """
+    if "://" not in url or "@" not in url:
+        return url
+    scheme, rest = url.split("://", 1)
+    userinfo, hostpart = rest.rsplit("@", 1)
+    if ":" not in userinfo:
+        return url
+    user, pw = userinfo.split(":", 1)
+    if re.search(r"%[0-9A-Fa-f]{2}", pw):
+        pw = unquote(pw)
+    return f"{scheme}://{user}:{quote(pw, safe='')}@{hostpart}"
+
+
 def _engine(url: str):
+    url = encode_password(url.strip())
     if url.startswith("postgres://"):
         url = "postgresql://" + url[len("postgres://"):]
     if url.startswith("postgresql://"):
@@ -201,11 +221,7 @@ def check_database(url: str | None = None) -> str | None:
         return None
     except Exception as exc:  # report every failure the same way
         msg = str(getattr(exc, "orig", None) or exc).strip().splitlines()[0][:300] if str(exc).strip() else type(exc).__name__
-        if re.search(r"[@#/?]", url.split("://", 1)[-1].rsplit("@", 1)[0]):
-            # The password itself broke the URL, so the error text may hold pieces of it: don't show it.
-            return ("A special character (@ # / ?) in the database password broke DATABASE_URL. Reset the password in "
-                    "Supabase (Project Settings → Database) to letters and numbers only, then copy the Session pooler string again.")
-        msg = _mask_password(msg, url)
+        msg = _mask_password(_mask_password(msg, url), encode_password(url))
         hint = next((h for k, h in DB_HINTS if k in msg.lower()), "Check DATABASE_URL: it should be the Session pooler URI from Supabase → Connect, with your password in place of [YOUR-PASSWORD] and no brackets.")
         return f"{hint}\n\nDatabase said: {msg}"
 
