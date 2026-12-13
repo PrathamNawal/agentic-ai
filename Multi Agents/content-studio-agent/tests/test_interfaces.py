@@ -1,18 +1,13 @@
-"""The REST API, the MCP server and the Streamlit app are thin layers over the same core."""
+"""The REST API, the MCP server and the web app are thin layers over the same core."""
 
 import asyncio
-from pathlib import Path
-
 import pytest
 from fastapi.testclient import TestClient
-
-APP = str(Path(__file__).resolve().parents[1] / "streamlit_app.py")
-
 
 @pytest.fixture(scope="module")
 def c():
     """One client for the module: the MCP session manager starts once per process."""
-    from api.main import app
+    from server.main import app
 
     with TestClient(app, base_url="http://127.0.0.1:8000") as tc:
         yield tc
@@ -22,7 +17,7 @@ def test_rest_assign_and_rule_errors(c):
     assert c.get("/health").json()["mock"] is True
     run = c.post("/api/runs", json={"topic": "BBMP desilting of stormwater drains", "domain": "civic"}).json()
     r = c.get(f"/api/runs/{run['id']}").json()
-    assert r["state"] == "awaiting_approval"  # background task ran
+    assert r["state"] == "awaiting_approval"  # wait=true runs the agents inside the request
     assert c.post(f"/api/runs/{r['id']}/approve", json={}).status_code == 409
     assert c.post("/api/runs", json={"topic": "BBMP drains", "domain": "sports"}).status_code == 422
     assert c.get("/api/runs/r-nope").status_code == 404
@@ -36,7 +31,7 @@ def test_rest_token(c, monkeypatch):
 
 
 def test_mcp_tools_listed_and_callable():
-    from api.mcp_server import mcp
+    from server.mcp_server import mcp
 
     names = {t.name for t in asyncio.run(mcp.list_tools())}
     assert {"assign_story", "get_story", "approve_story", "rework_story", "kill_story", "acknowledge_flag", "list_failures"} <= names
@@ -53,53 +48,73 @@ def test_mcp_over_http(c):
     assert res.status_code == 200 and "approve_story" in res.text
 
 
-def test_streamlit_app_renders():
-    from streamlit.testing.v1 import AppTest
-
-    at = AppTest.from_file(APP, default_timeout=60).run()
-    assert not at.exception
-    assert any("Demo mode" in i.value for i in at.info)
-
-
-def test_cloud_entry_point_matches_and_renders():
-    from streamlit.testing.v1 import AppTest
-
-    root = Path(__file__).resolve().parents[3]
-    deploy = root / "deploy" / "content-studio"
-    strip = lambda p: [l for l in p.read_text().splitlines() if l.strip() and not l.startswith("#")]
-    assert strip(deploy / "requirements.txt") == strip(Path(APP).parent / "requirements.txt"), "keep both requirements files in sync"
-    at = AppTest.from_file(str(deploy / "streamlit_app.py"), default_timeout=60).run()
-    assert not at.exception
+def test_rest_split_create_and_process(c):
+    run = c.post("/api/runs?wait=false", json={"topic": "BBMP desilting of stormwater drains", "domain": "civic"}).json()
+    assert run["state"] == "assigned"
+    done = c.post(f"/api/runs/{run['id']}/process").json()
+    assert done["state"] == "awaiting_approval"
+    assert c.post(f"/api/runs/{run['id']}/process").status_code == 409  # already processed
 
 
-def test_groq_key_from_the_session_turns_on_real_agents(monkeypatch):
-    from content_studio import config
-
-    monkeypatch.delenv("CONTENT_STUDIO_MOCK")
-    assert config.get_settings().mock and config.get_settings().groq_key_source == ""
-    config.use_session_groq_key("gsk_test")
-    try:
-        s = config.get_settings()
-        assert not s.mock and s.groq_key_source == "session" and s.groq_api_key == "gsk_test"
-    finally:
-        config.use_session_groq_key(None)
-    assert config.get_settings().mock
-
-
-def test_app_is_open_without_password_when_no_server_key(monkeypatch):
-    from streamlit.testing.v1 import AppTest
-
-    monkeypatch.delenv("CONTENT_STUDIO_MOCK")
-    at = AppTest.from_file(APP, default_timeout=60).run()
-    assert not at.exception and not at.error
-    assert any("Desk" in t.value for t in at.title)
-    assert any(i.placeholder == "gsk_..." for i in at.sidebar.text_input)
+def test_password_login_cookie(c, monkeypatch):
+    monkeypatch.setenv("APP_PASSWORD", "open-sesame")
+    st = c.get("/api/auth/status").json()
+    assert st["password_required"] and not st["authed"]
+    assert c.get("/api/runs").status_code == 401
+    assert c.post("/api/auth/login", json={"password": "nope"}).status_code == 401
+    assert c.post("/api/auth/login", json={"password": "open-sesame"}).status_code == 200
+    assert c.get("/api/runs").status_code == 200  # the cookie is now on the client
+    assert c.get("/api/auth/status").json()["authed"]
+    c.post("/api/auth/logout")
+    assert c.get("/api/runs").status_code == 401
+    c.cookies.clear()
 
 
-def test_app_needs_password_when_the_server_holds_a_key(monkeypatch):
-    from streamlit.testing.v1 import AppTest
-
-    monkeypatch.delenv("CONTENT_STUDIO_MOCK")
+def test_server_key_without_password_is_refused(c, monkeypatch):
     monkeypatch.setenv("GROQ_API_KEY", "gsk_server")
-    at = AppTest.from_file(APP, default_timeout=60).run()
-    assert any("APP_PASSWORD" in e.value for e in at.error)
+    assert c.get("/api/runs").status_code == 503
+    monkeypatch.setenv("APP_PASSWORD", "pw")
+    assert c.get("/api/runs").status_code == 401
+
+
+def test_session_key_header_reaches_endpoint(c, monkeypatch):
+    from server import main
+
+    seen = {}
+    monkeypatch.setattr(main.service, "list_runs", lambda *a, **k: seen.setdefault("src", main.get_settings().groq_key_source) and [])
+    c.get("/api/runs", headers={"X-Groq-Key": "gsk_mine"})
+    assert seen["src"] == "session"
+    seen.clear()
+    c.get("/api/runs")
+    assert not seen or seen["src"] == ""
+
+
+def test_new_control_room_endpoints(c):
+    assert c.get("/api/evals/latest").status_code == 200
+    assert c.get("/api/lessons").status_code == 200
+    assert c.post("/api/lessons/l-nope/retire", json={}).status_code == 404
+    assert c.post("/api/failures/f-nope/dismiss").status_code == 404
+
+
+def test_opik_rest_calls(monkeypatch):
+    """Tracing goes to Opik's REST API with plain httpx, and never raises."""
+    from content_studio import tracing
+
+    monkeypatch.setenv("OPIK_API_KEY", "k")
+    monkeypatch.setenv("OPIK_WORKSPACE", "ws")
+    sent = []
+
+    class R:
+        status_code = 200
+
+    monkeypatch.setattr(tracing.httpx, "request", lambda m, url, **kw: sent.append((m, url, kw)) or R())
+    t = tracing.Trace("story", "r-1", {"topic": "x"}, {})
+    t.span("writer", "m", {"a": 1}, {"b": 2}, 3, 4, [])
+    t.end({"ok": True})
+    tracing.log_decision(t.id, "approve", "fine")
+    assert [(m, u.split("api/")[1]) for m, u, _ in sent] == [
+        ("POST", "v1/private/traces/batch"), ("POST", "v1/private/spans/batch"), ("PUT", "v1/private/traces/feedback-scores")]
+    assert sent[0][2]["headers"]["Authorization"] == "k" and sent[0][2]["headers"]["Comet-Workspace"] == "ws"
+    assert sent[1][2]["json"]["spans"][0]["trace_id"] == t.id
+    monkeypatch.setattr(tracing.httpx, "request", lambda *a, **k: (_ for _ in ()).throw(OSError("down")))
+    t.end({})  # a failing call is swallowed

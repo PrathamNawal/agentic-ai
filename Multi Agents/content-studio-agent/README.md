@@ -96,7 +96,7 @@ Human (owner) ──► Control room ┘         ▲
 
 | Interface | Built as | For |
 |---|---|---|
-| **Web app** | Streamlit, hosted on Streamlit Community Cloud | Desk page for the editor; Control room page for the owner, with Overview, Improve, Harness, Lessons, Run trace and Evals tabs |
+| **Web app** | Next.js (React, Tailwind) on Vercel Hobby | Desk page for the editor; Control room page for the owner, with Overview, Improve, Harness, Lessons, Run trace and Evals tabs |
 | **MCP server** | FastAPI app with the MCP server mounted at `/mcp` | The Desk from Claude, Claude Code or any MCP client |
 | **REST API** | The same FastAPI app, under `/api` | Scripts and other tools |
 | **Opik** | Opik's own screens | Deep traces, and the editor's decisions as feedback scores |
@@ -127,10 +127,10 @@ Save a lesson ◄── Adopt (pull request) ◄── Check test set and hold-o
 - **Fact-checking is merged into the Researcher** for v1, so every claim carries its source from the start.
 - **Legal and sensitivity flagging sits with the Editor agent**, not a separate agent.
 - **The human holds both editorial chairs:** assignment and final approval.
-- **Core first, interfaces on top:** one core API with three thin layers: the Streamlit web app, the MCP server and the REST API.
+- **Core first, interfaces on top:** one core API with three thin layers: the Next.js web app, the MCP server and the REST API.
 - **Evals, tracing and cost tracking are in v1**, not added later.
 - **The harness lives in a git repo, and the improvement loop follows Harness².** The improver proposes, you adopt.
-- **Stack:** Agno agents on Groq models, Supabase Postgres, Opik tracing, Streamlit Community Cloud, FastAPI + MCP. Agno may be swapped for LangGraph later; only `content_studio/llm.py` and `agents.py` know about it.
+- **Stack:** Agno agents on Groq models, Supabase Postgres, Opik tracing, Next.js on Vercel, FastAPI + MCP (one Python function on Vercel). Agno may be swapped for LangGraph later; only `content_studio/llm.py` and `agents.py` know about it.
 
 ---
 
@@ -146,7 +146,8 @@ The phase-by-phase plan (Define → Design → Build → Evaluate → Operate �
 - [x] MCP server and REST API
 - [x] Opik tracing and decision feedback; starter evals (5 test stories, 2 hold-out)
 - [x] Harness files and the improvement loop, with lessons per story type
-- [ ] Deploy to Streamlit Community Cloud with Groq, Supabase and Opik keys (your step: see below)
+- [x] Moved the web app from Streamlit to Next.js on Vercel Hobby (faster loads, real UI)
+- [ ] Deploy to Vercel with the Supabase and Opik keys (your step: see below)
 - [ ] Check the starter eval stories against real Bangalore sources, then grow the set
 - [ ] Two weeks of real use and at least two improvement rounds
 - [ ] **Magazine skill:** turn an approved article into a digital magazine page (blocked until the reference design is accessible)
@@ -156,63 +157,76 @@ The phase-by-phase plan (Define → Design → Build → Evaluate → Operate �
 
 ## Run it
 
-Python 3.12. From this folder:
+Python 3.12 and Node 20+. From this folder:
 
 ```bash
-pip install -r requirements.txt
+pip install -r requirements-dev.txt
+npm install
+```
+
+Start the API (terminal 1) and the web app (terminal 2):
+
+```bash
+uvicorn server.main:app --port 8000
 ```
 
 ```bash
-streamlit run streamlit_app.py
+npm run dev
 ```
 
-With no Groq key (in the sidebar or in `GROQ_API_KEY`) the app runs in **demo mode**: offline stand-in agents work on sample sources, so every flow, including the improvement loop, can be tried for free. Data goes to a local SQLite file. All settings are listed in [.env.example](.env.example).
+Open `http://localhost:3000`. The web app forwards `/api` and `/mcp` to the API on port 8000.
 
-The REST API and MCP server:
-
-```bash
-uvicorn api.main:app --port 8000
-```
+With no Groq key (add yours with *Add Groq key* in the header, or set `GROQ_API_KEY`) the app runs in **demo mode**: offline stand-in agents work on sample sources, so every flow, including the improvement loop, can be tried for free. Data goes to a local SQLite file. All settings are listed in [.env.example](.env.example).
 
 - REST docs: `http://127.0.0.1:8000/docs`
-- MCP (streamable HTTP): `http://127.0.0.1:8000/mcp/`. For an MCP client that launches a command, use `python -m api.mcp_stdio`.
+- MCP (streamable HTTP): `http://127.0.0.1:8000/mcp/`. For an MCP client that launches a command, use `python -m server.mcp_stdio`.
 - Add it to Claude Code: `claude mcp add --transport http content-studio http://127.0.0.1:8000/mcp/`
 
-Tests (31, all in demo mode):
+Tests (all in demo mode):
 
 ```bash
 python -m pytest -q
 ```
 
-## Deploy the web app (Streamlit Community Cloud)
+## Deploy the web app (Vercel Hobby)
 
-1. **Supabase.** Create a project. In *Connect*, copy the **Session pooler** connection string (the direct connection is IPv6 by default, which Streamlit Cloud may not reach). The app creates its tables, with row level security on, the first time it starts; `supabase/schema.sql` is there if you'd rather create them by hand.
+One Vercel project serves both the Next.js pages and the Python API (`api/index.py` runs the FastAPI app as a single function; `vercel.json` routes `/api`, `/mcp` and `/health` to it and allows up to 300 s per request for the agents).
+
+1. **Supabase.** Create a project. In *Connect*, copy the **Session pooler** connection string. The app creates its tables, with row level security on, the first time it starts; `supabase/schema.sql` is there if you'd rather create them by hand.
 2. **Opik.** Copy your API key and workspace name from comet.com/opik.
-3. **Groq.** Create an API key at console.groq.com.
-4. **Streamlit.** At share.streamlit.io choose *Create app → Deploy a public app from GitHub*:
-   - Repository `prathamnawal/agentic-ai`, branch `main` (after this work is merged)
-   - Main file path `deploy/content-studio/streamlit_app.py`. This is a small launcher at a path with no spaces: Streamlit Cloud can't install requirements from a folder name that contains a space, like `Multi Agents`
-   - Advanced settings: Python 3.12, and paste the secrets below
-5. Deploy. The URL looks like `https://<name>.streamlit.app`.
+3. **Vercel.** *Add New → Project*, import `prathamnawal/agentic-ai`:
+   - Root Directory: `Multi Agents/content-studio-agent`. If Vercel rejects the folder name with a space, rename the folder to `content-studio-agent` at the repo root and use that.
+   - Framework preset: Next.js (auto-detected). Leave the build settings as they are.
+   - Environment variables (Production):
 
-```toml
-DATABASE_URL = "postgresql://postgres.<project-ref>:<password>@aws-0-<region>.pooler.supabase.com:5432/postgres"
-OPIK_API_KEY = "..."
-OPIK_WORKSPACE = "..."
-OPIK_PROJECT_NAME = "content-studio"
+```
+DATABASE_URL        postgresql://postgres.<project-ref>:<password>@aws-0-<region>.pooler.supabase.com:5432/postgres
+OPIK_API_KEY        ...
+OPIK_WORKSPACE      ...
+OPIK_PROJECT_NAME   content-studio
+# Optional: ask for a password before the app opens
+APP_PASSWORD        ...
+# Optional: for scripts and MCP clients (Authorization: Bearer <token>)
+CONTENT_STUDIO_API_TOKEN   ...
 # Optional: a draft PR for every adopted harness change
-GITHUB_TOKEN = "..."
-GITHUB_REPO = "prathamnawal/agentic-ai"
+GITHUB_TOKEN        ...
+GITHUB_REPO         prathamnawal/agentic-ai
 ```
 
-**The Groq key is entered in the app, not in the secrets.** Each person pastes their own key in the sidebar. It is kept only for their browser session and is never saved or logged; without one, the app runs in demo mode. Because nobody can spend your credit, `APP_PASSWORD` is optional. Set it if you don't want strangers with the link editing the harness or the stories. If you do put a `GROQ_API_KEY` in the secrets, every visitor uses it, and the app then refuses to start without `APP_PASSWORD`.
+4. Deploy. The URL looks like `https://<project>.vercel.app`. The MCP endpoint is `https://<project>.vercel.app/mcp/` (set `CONTENT_STUDIO_API_TOKEN` first).
+
+**The Groq key is entered in the app, not in the environment variables.** Each person pastes their own key with *Add Groq key*. It is kept in that browser tab only, sent with their requests and never saved or logged; without one, the app runs in demo mode. Because nobody can spend your credit, `APP_PASSWORD` is optional. Set it if you don't want strangers with the link editing the harness or the stories. If you do set `GROQ_API_KEY`, every visitor uses it, and the app then refuses to run without `APP_PASSWORD`.
+
+**Limits on the Hobby plan.** Hobby is for personal, non-commercial use. A request can run for at most 300 s: a story takes about a minute, an eval run or an improvement round (several agent runs in a row) can take a few minutes, and the app shows an error rather than losing data if it is cut off. Hobby has no always-on server, so the first request after a quiet period takes a few extra seconds.
 
 ## Code
 
 ```
-streamlit_app.py           Web app: Desk and Control room
-api/main.py                FastAPI: REST under /api, MCP at /mcp
-api/mcp_server.py          MCP tools (thin calls into the core)
+app/, components/, lib/    Web app (Next.js): Desk at /, Control room at /control
+api/index.py               Vercel entry: runs the FastAPI app as one function
+server/main.py             FastAPI: REST under /api, MCP at /mcp, sign-in
+server/mcp_server.py       MCP tools (thin calls into the core)
+vercel.json                Routes and the 300 s limit
 content_studio/
   service.py               Core API: every interface calls only this
   orchestrator.py          Researcher → Writer → Editor, guardrails, budgets, spans
@@ -223,10 +237,10 @@ content_studio/
   harness.py               Harness files: repo base + adopted edits, versioned by hash
   improve.py               The Harness²-style improvement round
   evals/                   Saved stories with fixed sources, scoring
-  tracing.py               Opik traces and decision feedback
+  tracing.py               Opik traces and decision feedback (REST, no SDK)
   store.py                 SQLAlchemy: SQLite locally, Supabase Postgres in production
 harness/                   The agents' prompts, guardrails, guides, checklists, limits and lessons
-tests/                     Core rules, pipeline, evals, the loop, REST, MCP and the app
+tests/                     Core rules, pipeline, evals, the loop, REST, sign-in and MCP
 ```
 
 ## Files

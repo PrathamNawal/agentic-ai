@@ -63,7 +63,7 @@ Human (assign) → Researcher → Writer → Editor → Human (go / rework / kil
 
 | Interface | For | v1 |
 |---|---|---|
-| **Desk** | Editor: assign stories, review drafts with their sources and flags, go / rework / kill, later the magazine preview | Desk page of the Streamlit web app, and the MCP server for Claude, Claude Code or any MCP client |
+| **Desk** | Editor: assign stories, review drafts with their sources and flags, go / rework / kill, later the magazine preview | Desk page of the web app, and the MCP server for Claude, Claude Code or any MCP client |
 | **Control room** | Agent owner: watch runs, inspect traces, cost, latency and guardrail hits; work the improvement inbox, review proposed harness changes, edit harness files, manage lessons | Control room page of the web app: Overview, Improve, Harness, Lessons, Run trace, Evals. Opik for deep traces |
 
 - All interfaces call one core API, `content_studio/service.py`. The web app, the REST API and the MCP server hold no rules of their own.
@@ -132,12 +132,12 @@ Rules:
 - Legal and sensitivity flagging sits with the Editor agent
 - The human holds the City Editor role and the final approval
 - Build the pipeline core first; interfaces are thin layers on top of it
-- v1 has a Streamlit web app (Desk and Control room), an MCP server and a REST API, all thin layers over one core API. The MCP server and REST API are one FastAPI app
+- v1 has a Next.js web app on Vercel (Desk and Control room), an MCP server and a REST API, all thin layers over one core API. The MCP server and REST API are one FastAPI app
 - Evaluation, tracing, cost tracking, the harness repo and feedback are part of v1, not added later
 - The harness is kept as files in a git repo. Changes made in the app (by hand, or adopted from the loop) are stored in the database on top of the repo files and take effect at once; with a GitHub token, each adopted change also opens a draft pull request. The improver model never adopts or merges
 - The improvement loop follows Harness²: propose, probe, compose, blind select, then save a lesson. It improves one failure per round
 - The improvement loop runs from the Improve tab of the Control room. The owner also sees the two outputs blind, and can adopt only if they picked the proposed one; a change that makes the hold-out worse cannot be adopted
-- Stack: **Agno** as the agent framework (LangGraph may replace it later), **Groq** for models, **Supabase** Postgres for the run store, **Opik** for tracing, **Streamlit Community Cloud** for the web app, **FastAPI** for the MCP server and REST API
+- Stack: **Agno** as the agent framework (LangGraph may replace it later), **Groq** for models, **Supabase** Postgres for the run store, **Opik** for tracing, **Next.js on Vercel Hobby** for the web app, **FastAPI** (a Python function on the same Vercel project) for the REST API and MCP server
 
 ## Assumptions
 
@@ -150,16 +150,18 @@ Made during the build, so that you only had to decide the big things. Change any
 | Groq prices in the code are estimates | Used only for the cost budget and dashboards | `PRICES` in `content_studio/config.py` |
 | Budget: $0.50 per pipeline pass, $1.50 per story across reworks, $3 per improvement round; at most 6 pages, 20 claims. A model missing from the price table is charged at $1 / $3 per million tokens, so the budgets still hold | Keeps a runaway run cheap | `content_studio/config.py` |
 | Web search is DuckDuckGo (no key), region India; social media pages are skipped | Free and keyless for v1. Editor-supplied links are fetched first | `content_studio/tools.py` |
-| The MCP server and REST API run on your machine, not on Streamlit Cloud | Streamlit Cloud runs only the Streamlit app. Both connect to the same Supabase database, so they see the same stories | Host `api/main.py` on any Python host later |
-| The MCP server accepts only local host names by default | Protects against DNS-rebinding attacks while it runs locally | `api/main.py` when hosting it |
+| The web app, REST API and MCP server are one Vercel project | One deploy, one URL, one database. Moved from Streamlit after slow loads and a poor UI | `vercel.json`, `api/index.py` |
+| Agent steps run inside a request (max 300 s); the browser polls for progress | Serverless can't run work after the response. A story takes about a minute; evals and improvement rounds can take several | `server/main.py`; parallel evals in `content_studio/evals` |
+| Opik is called over its REST API, not its SDK | The SDK pushes the Python bundle past Vercel's size limit | `content_studio/tracing.py` |
+| Only local host names and this project's Vercel host names are accepted | Protects against DNS-rebinding attacks | `CONTENT_STUDIO_ALLOWED_HOSTS` for a custom domain |
 | Demo mode when there is no `GROQ_API_KEY` | Every flow can be tried and tested without spending credit | `CONTENT_STUDIO_MOCK` |
 | The starter eval stories use invented sources | They test the agents' behaviour, not facts. Replace them with checked real stories in Phase 4 | `content_studio/evals/stories.json` |
 | One open improvement proposal at a time | One change per round, as in Harness² | `service.run_improvement` |
-| Each person enters their own Groq key in the web app; it lives only in their browser session | Your credit can't be spent by anyone with the link, and no key sits in the app's secrets | Sidebar of the web app |
+| Each person enters their own Groq key in the web app; it lives only in their browser session | Your credit can't be spent by anyone with the link, and no key sits in the project's environment variables | Header of the web app (Add Groq key) |
 | The app password is optional with session keys, and required if a Groq key is put in the secrets | With a shared server key, the link alone would spend your credit | `APP_PASSWORD` |
 | Without a password, anyone with the link can see stories and edit the shared harness | Acceptable while the link is private; set `APP_PASSWORD` before sharing it | `APP_PASSWORD` |
 | Source links are fetched only from public addresses, with each redirect re-checked and at most 2 MB read | Stops a link from reaching internal services | `content_studio/tools.py` |
-| The REST API answers only to `localhost` and `127.0.0.1` | Stops a web page from reaching it through DNS rebinding. Set `CONTENT_STUDIO_ALLOWED_HOSTS` and a token to host it | `api/main.py` |
+| The REST API answers only to `localhost` and `127.0.0.1` | Stops a web page from reaching it through DNS rebinding. Set `CONTENT_STUDIO_ALLOWED_HOSTS` and a token to host it | `server/main.py` |
 | Only the owner may change `shared/limits.json`; the improver may not | The evals score layout against these limits, so the improver could otherwise pass by moving them | `content_studio/harness.py` |
 | A change is adopted only if the test set got better, nothing got worse, and the harness has not changed since the round ran | Stops a stale proposal from undoing a later edit | `service.adopt_proposal` |
 
@@ -179,7 +181,7 @@ Made during the build, so that you only had to decide the big things. Change any
 - [x] Improvement loop: reference run, propose, probe, compose, blind select, check, adopt (with optional pull request)
 - [x] Lessons per story type, read by the agents, with retire
 - [x] Web app with Desk and Control room (Overview, Improve, Harness, Lessons, Run trace, Evals)
-- [ ] Deploy to Streamlit Community Cloud with the Groq, Supabase and Opik keys
+- [ ] Deploy to Vercel Hobby with the Supabase and Opik keys
 - [ ] Replace the starter stories with checked real Bangalore stories; grow to 15–20
 - [ ] Feedback-to-test-set step: add a reworked or killed story to the test set
 - [ ] **Magazine skill:** once an article gets the go, convert it into a digital magazine page (blocked until the reference design is accessible)

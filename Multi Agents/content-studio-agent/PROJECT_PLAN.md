@@ -37,8 +37,8 @@ Define ─► Design ─► Build ───────────────�
 | Models | **Groq** | Agents: `llama-3.3-70b-versatile`. Improver: `openai/gpt-oss-120b`. Changeable in secrets |
 | Run store | **Supabase** Postgres | SQLite locally. Tables are created on start, with row level security on |
 | Observability | **Opik** (cloud) | One trace per story, one span per agent, editor decisions as feedback scores |
-| Web app | **Streamlit**, on Streamlit Community Cloud | Desk and Control room |
-| MCP server and REST API | **FastAPI** with the MCP server mounted at `/mcp` | Runs locally for now; same database as the web app |
+| Web app | **Next.js** (React, Tailwind), on Vercel Hobby | Desk and Control room. Replaced Streamlit: slow loads, full-page reruns, limited UI |
+| MCP server and REST API | **FastAPI** with the MCP server mounted at `/mcp` | A Python function in the same Vercel project; 300 s per request |
 
 Assumptions made during the build are listed in [PROJECT.md](PROJECT.md#assumptions).
 
@@ -150,7 +150,7 @@ Testing each agent on saved inputs means a better score comes from that agent's 
 **Done when:** at least one adopted change per agent, each shown by a better test-set score and a hold-out that did not get worse, and each agent passes its checks on the starter set.
 
 ### 3d. Web app and Desk MCP server
-- Streamlit web app: the Desk page and the Control room page, as in the approved mock.
+- Next.js web app: the Desk page and the Control room page, as in the approved mock.
 - MCP server (FastAPI, mounted at `/mcp`) and REST API, on top of the same core.
 - `approve` refuses unless the run is in `awaiting_approval` and every high flag is acknowledged. The core enforces this, so every interface gets it.
 - Go, rework and kill decisions are logged against the Opik trace. Rework notes and kill reasons also go to the improvement inbox.
@@ -250,7 +250,7 @@ Started only when Phase 5 shows the need.
 
 - Agent framework: Agno now, LangGraph possibly later
 - Models: Groq; one model for the three agents, a larger one for the improver
-- Hosting: Streamlit Community Cloud for the web app; the FastAPI MCP server runs locally
+- Hosting: Vercel Hobby for the web app, REST API and MCP server
 - Run store: Supabase Postgres
 - Observability: Opik cloud
 - Harness: in this repo under `harness/`. Adopted changes go live in the app at once, with an optional draft pull request

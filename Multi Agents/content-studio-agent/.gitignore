@@ -3,3 +3,10 @@
 .streamlit/secrets.toml
 __pycache__/
 .pytest_cache/
+
+# Next.js / Node
+node_modules/
+.next/
+next-env.d.ts
+*.tsbuildinfo
+.vercel/

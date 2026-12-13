@@ -1,4 +1,4 @@
-"""Settings, read from environment variables or Streamlit secrets.
+"""Settings, read from environment variables.
 
 Nothing here is secret by default. Keys are read at call time so the app can
 start without them and run in mock mode.
@@ -44,18 +44,11 @@ def _secret(name: str) -> str | None:
     value = os.environ.get(name)
     if value:
         return value
-    try:  # Streamlit Community Cloud keeps secrets in st.secrets
-        import streamlit as st
-
-        if name in st.secrets:
-            return str(st.secrets[name])
-    except Exception:
-        pass
     return None
 
 
-# A Groq key the person typed into the web app. It lives only for their browser
-# session (set again on every Streamlit rerun), and is never stored or logged.
+# A Groq key the person typed into the web app. The browser sends it with each request
+# (X-Groq-Key), it is used for that request only, and it is never stored or logged.
 _session_groq_key: ContextVar[str | None] = ContextVar("session_groq_key", default=None)
 
 
@@ -66,7 +59,7 @@ def use_session_groq_key(key: str | None) -> None:
 @dataclass(frozen=True)
 class Settings:
     groq_api_key: str | None
-    groq_key_source: str  # "server" (env or secrets), "session" (typed in the app) or "" (none: demo mode)
+    groq_key_source: str  # "server" (environment variable), "session" (typed in the app) or "" (none: demo mode)
     agent_model: str
     improver_model: str
     database_url: str
@@ -91,7 +84,7 @@ def get_settings() -> Settings:
         groq_key_source=source,
         agent_model=_secret("AGENT_MODEL") or "llama-3.3-70b-versatile",
         improver_model=_secret("IMPROVER_MODEL") or "openai/gpt-oss-120b",
-        database_url=_secret("DATABASE_URL") or f"sqlite:///{PROJECT_DIR / 'content_studio.db'}",
+        database_url=_secret("DATABASE_URL") or (f"sqlite:////tmp/content_studio.db" if os.environ.get("VERCEL") else f"sqlite:///{PROJECT_DIR / 'content_studio.db'}"),
         mock=mock_flag or not groq,
         opik_api_key=_secret("OPIK_API_KEY"),
         opik_workspace=_secret("OPIK_WORKSPACE"),

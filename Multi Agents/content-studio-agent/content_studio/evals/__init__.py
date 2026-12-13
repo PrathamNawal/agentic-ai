@@ -21,6 +21,7 @@ from ..schemas import Assignment, Source
 
 STORIES_FILE = Path(__file__).with_name("stories.json")
 EVAL_DATE = "13 December"
+EVAL_WORKERS = 4
 
 # Expected risk -> words that count as a match in a flag's type or text.
 FLAG_MATCH = {
@@ -90,9 +91,17 @@ def summarize(results: list[dict]) -> dict:
 
 def run_all(h: Harness, llm: LLM, split: str | None = None, on_story=None) -> tuple[list[dict], dict]:
     """Run every saved story. `on_story(cost)` is called after each one, so a caller can stop on its budget."""
+    import contextvars
+    from concurrent.futures import ThreadPoolExecutor
+
+    stories = load_stories(split)
     results = []
-    for s in load_stories(split):
-        results.append(run_story(s, h, llm))
-        if on_story:
-            on_story(results[-1]["cost_usd"])
+    # A few stories at a time, so a full eval fits in one serverless request. Each worker
+    # gets a copy of the caller's context, which carries the per-session Groq key.
+    with ThreadPoolExecutor(max_workers=EVAL_WORKERS) as pool:
+        futures = [pool.submit(contextvars.copy_context().run, run_story, st, h, llm) for st in stories]
+        for f in futures:
+            results.append(f.result())
+            if on_story:
+                on_story(results[-1]["cost_usd"])
     return results, summarize(results)

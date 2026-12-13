@@ -1,4 +1,4 @@
-"""The core API. The Streamlit app, the REST API and the MCP server all call these functions.
+"""The core API. The web app, the REST API and the MCP server all call these functions.
 
 Every rule lives here, not in an interface: approval needs acknowledged high
 flags, reworks are limited, and harness changes go live only through adopt.

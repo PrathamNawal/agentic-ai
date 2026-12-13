@@ -171,6 +171,7 @@ def _engine(url: str):
         kwargs["connect_args"] = {"check_same_thread": False}
     else:
         kwargs["connect_args"] = {"connect_timeout": 10}
+        kwargs.update(pool_size=3, max_overflow=2, pool_recycle=300)  # many warm serverless instances share Supabase's pooler
     engine = create_engine(url, **kwargs)
     Base.metadata.create_all(engine)
     if engine.dialect.name == "postgresql":
@@ -178,7 +179,11 @@ def _engine(url: str):
         # security with no policies keeps these tables private to the app's
         # own database connection.
         with engine.begin() as conn:
-            for t in TABLES:
+            # One query on a warm database, so a cold start doesn't run seven locking ALTERs.
+            open_tables = conn.execute(text(
+                "SELECT relname FROM pg_class WHERE relnamespace = current_schema()::regnamespace "
+                "AND relname = ANY(:names) AND NOT relrowsecurity"), {"names": list(TABLES)}).scalars().all()
+            for t in open_tables:
                 conn.execute(text(f'ALTER TABLE "{t}" ENABLE ROW LEVEL SECURITY'))
     return engine
 
@@ -188,8 +193,8 @@ DB_HINTS = [
     ("password authentication failed", "The database password in DATABASE_URL is wrong. Copy it again, or reset it in Supabase (Project Settings → Database) to letters and numbers only."),
     ("tenant/user", "The user or host doesn't match a Supabase project. Copy the whole Session pooler URI from Supabase → Connect: the user must be postgres.<your-project-ref> and the host must be your project's pooler host."),
     ("tenant or user not found", "The user or host doesn't match the project. With the Session pooler the user must be postgres.<project-ref>, and the host must be the pooler host shown in Supabase → Connect."),
-    ("network is unreachable", "This is the Direct connection string, which uses IPv6 and Streamlit Cloud can't reach it. Use the Session pooler string from Supabase → Connect."),
-    ("cannot assign requested address", "This is the Direct connection string, which uses IPv6 and Streamlit Cloud can't reach it. Use the Session pooler string from Supabase → Connect."),
+    ("network is unreachable", "This is the Direct connection string, which uses IPv6 and this host can't reach it. Use the Session pooler string from Supabase → Connect."),
+    ("cannot assign requested address", "This is the Direct connection string, which uses IPv6 and this host can't reach it. Use the Session pooler string from Supabase → Connect."),
     ("could not translate host name", "The host name in DATABASE_URL is wrong, or a special character in the password broke the URL. Copy the Session pooler string again."),
     ("failed to resolve host", "The host name in DATABASE_URL can't be found. Usually a special character (@ # / : ?) in the password broke the URL: reset the password to letters and numbers only, then copy the Session pooler string again."),
     ("nodename nor servname", "The host name in DATABASE_URL is wrong, or a special character in the password broke the URL."),
