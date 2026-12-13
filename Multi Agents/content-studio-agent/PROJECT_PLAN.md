@@ -11,20 +11,31 @@ See [PROJECT.md](PROJECT.md) for scope, roles and decisions. This file covers **
 | # | Phase | Goal | Main output | Exit gate | Rough time |
 |---|---|---|---|---|---|
 | 1 | Define | Agree on what "good" means | `AGENT_BRIEF.md` | Success metrics and scope signed off | ~1 hour of your decisions |
-| 2 | Design | Freeze the contracts before writing code | `DESIGN_DOC.md` | Schemas, prompts v0 and the Opik decision are fixed | 2–3 hours |
-| 3 | Build | One story runs end to end, traced | Code: pipeline, foundation layer, Desk MCP | A real story goes from `assign_story` to `approve`, visible in Opik | A few hours with a coding agent |
-| 4 | Evaluate | Measure a baseline on a fixed test set | `EVAL_SCORECARD.md` | Baseline meets the thresholds set in Phase 1 | Half a day to a day, mostly checking the test set |
+| 2 | Design | Freeze the contracts and the review experience before writing code | `DESIGN_DOC.md` | Schemas, review screen, prompts v0 and the Opik decision are fixed | 2–3 hours |
+| 3 | Build | One story runs end to end, traced and scored | Code: pipeline, tracing, starter evals, agents tuned one by one, Desk MCP | A real story goes from `assign_story` to `approve`, visible in Opik | A few hours with a coding agent |
+| 4 | Evaluate | Grow the starter evals into the full test set and record a baseline | `EVAL_SCORECARD.md` | Baseline meets the thresholds set in Phase 1 | Half a day to a day, mostly checking the test set |
 | 5 | Operate | Use it every day and improve it in rounds | `OPS_RUNBOOK.md` | 2 weeks of real use, at least 2 improvement rounds | 2 weeks of real use |
 | 6 | Expand (v2) | Better interfaces and new output formats | Web app, magazine skill | Driven by needs found in Phase 5 | Later |
 
 Times assume the code is written with a coding agent, so writing code is not the slow part. The time goes into three things a coding agent can't do for you: your decisions (Phases 1–2), checking that the test stories and their facts are right (Phase 4), and real use on real stories (Phase 5), which is set by the calendar, not by build speed.
 
 ```
-Define ─► Design ─► Build ─────────────► Evaluate ─► Operate ─► Expand (v2)
-                    3a core               ▲            │
-                    3b foundation         └── improvement loop ──┘
-                    3c Desk MCP
+Define ─► Design ─► Build ──────────────────► Evaluate ─► Operate ─► Expand (v2)
+                    3a skeleton + tracing      ▲            │
+                    3b foundation + evals      └── improvement loop ──┘
+                    3c agents one by one
+                    3d Desk MCP
 ```
+
+### Where the user experience, tracing and evals are built
+
+| What | Built in | Grows in |
+|---|---|---|
+| Review experience (what the editor sees for each draft) | Designed in Phase 2 | Built into the Desk in 3d, then the web app in Phase 6 |
+| Desk (editor's screen): MCP server | 3d | Phase 6: web app tab |
+| Control room (agent owner's screen): Opik | 3a, from the first agent call | Phase 6: web app tab |
+| Tracing | 3a, from the first agent call | Cost and guardrails added in 3b, editor decisions in 3d |
+| Evals | 3b: starter set of about 5 stories with automatic checks | Phase 4: full golden set and hold-out; Phase 5: grows from real feedback |
 
 ---
 
@@ -63,62 +74,78 @@ Define ─► Design ─► Build ─────────────► Eva
 | Editor flags | Flag types (legal, sensitivity, unverified claim, style) and severity levels |
 | Run record | Fields: id, state, assignment, each agent's output, prompt versions, flags, feedback, cost, timestamps |
 | State machine | `assigned → researching → drafting → editing → awaiting_approval → approved / reworking / killed`, with the allowed transitions and what rework sends back to which agent |
+| Review experience | What the editor sees for each draft: the article, its sources beside each claim, the flags and their severity, and what each agent produced. What a rework note looks like and which agent it goes to. Sketched as a mock of the `get_run` output |
 | Desk MCP tools | Inputs and outputs for `assign_story`, `get_run`, `list_runs`, `approve`, `rework`, `kill` |
+| Eval checks | The automatic checks (claim sourcing, layout and word limits, risk flagging) and the pass mark for each |
 | Guardrails | Claim-source check, injection check on fetched pages, step limit, budget limit per run |
 | Stack | Model and provider, agent framework (or plain SDK calls), run store (SQLite to start), web search tool |
 | Opik spike | Confirm it covers tracing, evals, prompt versions, cost and feedback. Choose self-hosted or cloud |
 
 **Deliverable:** `DESIGN_DOC.md`, including a style guide and the legal and sensitivity checklist for the Editor agent.
 
-**Exit gate:** schemas and the state machine are frozen, prompts v0 exist, and Opik is either confirmed or replaced.
+**Exit gate:** schemas, the state machine and the review experience are frozen, prompts v0 exist, and Opik is either confirmed or replaced.
 
 ---
 
 ## Phase 3: Build
 
-Built in three slices. Each one ends in something that runs.
+All three agents are wired together first as rough versions, then improved one at a time. Tracing is on from the first agent call, and a small eval set is in place before any agent is tuned, so every change is scored. Each slice ends in something that runs.
 
-### 3a. Core pipeline
+### 3a. Skeleton pipeline, traced
 - Run store (SQLite) and the state machine.
-- The three agents, each called with its prompt and returning its schema.
+- The three agents with prompts v0, each returning its schema. Quality is expected to be rough.
 - Orchestrator: reads a run, runs the next step, saves the output, moves the state.
 - Rework path: editor notes go back to the right agent.
+- Opik tracing from the first call: one trace per run, one span per agent.
 - A small CLI to run a story end to end.
 
-**Done when:** a story assigned from the CLI reaches `awaiting_approval` with a sourced draft and flags.
+**Done when:** a story assigned from the CLI reaches `awaiting_approval` with a draft and flags, and its trace is visible in Opik.
 
-### 3b. Foundation layer
-- Tracing: one trace per run, one span per agent, in Opik.
+### 3b. Foundation layer and starter evals
 - Cost and latency logged per agent and per run.
 - Guardrails run on every step, with their results logged.
 - Prompt registry: versioned prompts per agent, each run pinned to the versions it used.
-- Human decisions (go, rework, kill) logged against the trace.
+- Starter eval set: about 5 Bangalore stories, including at least one with a planted legal or sensitivity risk.
+- The automatic eval checks from Phase 2, runnable with one command and logged to Opik.
+- Saved inputs for each agent (research briefs, drafts), so an agent can be tested on its own.
 
-**Done when:** every run shows up in Opik with spans, cost, guardrail results and the editor's decision.
+**Done when:** one command runs the starter set and reports the scores, cost and guardrail hits for each agent.
 
-### 3c. Desk MCP server
+### 3c. Agents improved one by one
+In pipeline order, because each agent depends on the quality of the one before it:
+1. **Researcher:** scored on claim sourcing.
+2. **Writer:** fed saved, known-good research briefs, and scored on layout, word limits and faithfulness to the brief.
+3. **Editor:** fed saved drafts, including ones with planted risks, and scored on flag recall.
+
+Testing each agent on saved inputs means a better score comes from that agent's change, not from different inputs upstream. Change one prompt at a time and save each as a new version.
+
+**Done when:** each agent passes its checks on the starter set.
+
+### 3d. Desk MCP server
 - The six Desk tools, on top of the same core.
+- `get_run` shows the review experience designed in Phase 2.
 - `approve` refuses unless the run is in `awaiting_approval`, and it shows any open flags first.
+- Go, rework and kill decisions are logged against the trace.
 - Tested from Claude Code and one other client.
 
 **Done when:** the editor can assign, review, rework and approve a story without touching the CLI.
 
-**Phase exit gate:** one real Bangalore story goes from `assign_story` to `approve` through the MCP server, fully traced.
+**Phase exit gate:** one real Bangalore story goes from `assign_story` to `approve` through the MCP server, fully traced, and the starter evals pass.
 
 ---
 
 ## Phase 4: Evaluate
 
-**Goal:** a baseline score on a fixed test set, so every later change can be compared against it.
+**Goal:** grow the starter evals from Phase 3 into a full test set and record a baseline, so every later change can be compared against it.
 
 **Work**
-- Golden test set: 15–20 Bangalore stories covering civic, transport, weather, crime and events, including some with planted legal or sensitivity risks.
+- Golden test set: grow the starter set to 15–20 Bangalore stories covering civic, transport, weather, crime and events, including some with planted legal or sensitivity risks.
 - Hold-out set: 5 stories that are never used for tuning.
 - Eval checks:
   - Claim sourcing (automatic: every claim has a source, and the source supports it)
   - Layout and word limits (automatic)
   - Risk flagging (automatic against the planted risks)
-  - Overall quality (LLM judge plus the editor's own score on a sample)
+  - Overall quality (new here: LLM judge plus the editor's own score on a sample)
 - Run the baseline, then record scores, cost and latency per agent.
 
 **Deliverable:** `EVAL_SCORECARD.md`
@@ -165,10 +192,11 @@ Started only when Phase 5 shows the need.
 | Milestone | Marks the end of |
 |---|---|
 | M1: Brief and design signed off | Phases 1–2 |
-| M2: First story end to end from the CLI | Phase 3a |
-| M3: First traced story approved through the Desk | Phase 3 |
-| M4: Baseline scorecard | Phase 4 |
-| M5: Two improvement rounds done | Phase 5 |
+| M2: First traced story end to end from the CLI | Phase 3a |
+| M3: Starter evals running, all three agents passing | Phases 3b–3c |
+| M4: First story approved through the Desk | Phase 3d |
+| M5: Baseline scorecard | Phase 4 |
+| M6: Two improvement rounds done | Phase 5 |
 
 ---
 
