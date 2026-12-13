@@ -253,3 +253,13 @@ def test_manual_harness_edit_and_revert():
     assert next(f for f in service.harness_files() if f["path"] == path)["edited"]
     service.revert_harness_file(path)
     assert next(f for f in service.harness_files() if f["path"] == path)["content"] == original
+
+
+def test_bad_database_url_gives_a_plain_reason_without_the_password():
+    from content_studio import store
+
+    msg = store.check_database("postgresql://postgres.abc:s3cretpw@127.0.0.1:1/postgres")
+    assert msg and "s3cretpw" not in msg
+    msg = store.check_database("postgresql://postgres:p@ss#word@db.x.supabase.co:5432/postgres")
+    assert "ss#word" not in msg and "word" not in msg.split("Database said:")[1]
+    assert store.check_database() is None

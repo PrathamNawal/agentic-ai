@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 import uuid
 from datetime import datetime, timezone
 from functools import lru_cache
@@ -148,6 +149,8 @@ def _engine(url: str):
     kwargs = {"pool_pre_ping": True}
     if url.startswith("sqlite"):
         kwargs["connect_args"] = {"check_same_thread": False}
+    else:
+        kwargs["connect_args"] = {"connect_timeout": 10}
     engine = create_engine(url, **kwargs)
     Base.metadata.create_all(engine)
     if engine.dialect.name == "postgresql":
@@ -158,6 +161,52 @@ def _engine(url: str):
             for t in TABLES:
                 conn.execute(text(f'ALTER TABLE "{t}" ENABLE ROW LEVEL SECURITY'))
     return engine
+
+
+# Plain-language causes for the usual Supabase connection errors.
+DB_HINTS = [
+    ("password authentication failed", "The database password in DATABASE_URL is wrong. Copy it again, or reset it in Supabase (Project Settings → Database) to letters and numbers only."),
+    ("tenant or user not found", "The user or host doesn't match the project. With the Session pooler the user must be postgres.<project-ref>, and the host must be the pooler host shown in Supabase → Connect."),
+    ("network is unreachable", "This is the Direct connection string, which uses IPv6 and Streamlit Cloud can't reach it. Use the Session pooler string from Supabase → Connect."),
+    ("cannot assign requested address", "This is the Direct connection string, which uses IPv6 and Streamlit Cloud can't reach it. Use the Session pooler string from Supabase → Connect."),
+    ("could not translate host name", "The host name in DATABASE_URL is wrong, or a special character in the password broke the URL. Copy the Session pooler string again."),
+    ("failed to resolve host", "The host name in DATABASE_URL can't be found. Usually a special character (@ # / : ?) in the password broke the URL: reset the password to letters and numbers only, then copy the Session pooler string again."),
+    ("nodename nor servname", "The host name in DATABASE_URL is wrong, or a special character in the password broke the URL."),
+    ("invalid integer value", "Something in DATABASE_URL broke its format, usually an @, #, / or : in the password. Reset the password to letters and numbers only."),
+    ("invalid dsn", "DATABASE_URL is not a valid connection string. Copy the Session pooler URI from Supabase → Connect again."),
+    ("prepared statement", "This is the Transaction pooler (port 6543). Use the Session pooler (port 5432)."),
+    ("timeout", "The database did not answer in time. The Supabase project may be paused: open it in Supabase and click Restore."),
+    ("timed out", "The database did not answer in time. The Supabase project may be paused: open it in Supabase and click Restore."),
+]
+
+
+def _mask_password(msg: str, url: str) -> str:
+    """Hide the password, and any piece of it, even when special characters broke the URL."""
+    rest = url.split("://", 1)[-1]
+    userinfo = rest.rsplit("@", 1)[0] if "@" in rest else ""
+    pw = userinfo.split(":", 1)[1] if ":" in userinfo else ""
+    for piece in sorted({pw, *re.split(r"[@#/:?]", pw)}, key=len, reverse=True):
+        if len(piece) >= 3:
+            msg = msg.replace(piece, "****")
+    return msg
+
+
+def check_database(url: str | None = None) -> str | None:
+    """None if the database answers, otherwise a plain explanation with the password masked."""
+    url = url or get_settings().database_url
+    try:
+        with session(url) as db:
+            db.execute(text("select 1"))
+        return None
+    except Exception as exc:  # report every failure the same way
+        msg = str(getattr(exc, "orig", None) or exc).strip().splitlines()[0][:300] if str(exc).strip() else type(exc).__name__
+        if re.search(r"[@#/?]", url.split("://", 1)[-1].rsplit("@", 1)[0]):
+            # The password itself broke the URL, so the error text may hold pieces of it: don't show it.
+            return ("A special character (@ # / ?) in the database password broke DATABASE_URL. Reset the password in "
+                    "Supabase (Project Settings → Database) to letters and numbers only, then copy the Session pooler string again.")
+        msg = _mask_password(msg, url)
+        hint = next((h for k, h in DB_HINTS if k in msg.lower()), "Check DATABASE_URL: it should be the Session pooler URI from Supabase → Connect, with your password in place of [YOUR-PASSWORD] and no brackets.")
+        return f"{hint}\n\nDatabase said: {msg}"
 
 
 def session(url: str | None = None) -> Session:

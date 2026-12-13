@@ -443,6 +443,21 @@ def evals_tab():
 
 # ---------------------------------------------------------------- main
 
-if gate():
+def database_ok() -> bool:
+    from content_studio import store
+
+    if st.session_state.get("db_ok"):
+        return True
+    problem = store.check_database()
+    if problem:
+        st.title("Content Studio")
+        st.error("**Can't connect to the database.** " + problem)
+        st.caption("Fix DATABASE_URL in the app's secrets, save, and reboot the app. Remove DATABASE_URL to run on a temporary local database instead.")
+        return False
+    st.session_state.db_ok = True
+    return True
+
+
+if gate() and database_ok():
     nav = st.navigation([st.Page(desk, title="Desk", icon="📰", default=True), st.Page(control_room, title="Control room", icon="🛠️")])
     nav.run()
