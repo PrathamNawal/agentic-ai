@@ -344,3 +344,37 @@ def test_unreadable_model_list_gives_a_clear_message(monkeypatch):
     llm._resolved.clear()
     with pytest.raises(LLMError, match="AGENT_MODEL"):
         AgnoGroqLLM("gone-model", "gsk_x", retries=0).structured("x", "s", "p", Choice)
+
+
+def test_search_falls_back_and_reads_bing_links(monkeypatch):
+    from content_studio import tools
+
+    def ddg_fail(q, n):
+        raise RuntimeError("No results found.")
+
+    rss = ('<rss><channel><item><title>BBMP drains &amp; monsoon</title>'
+           '<link>http://www.bing.com/news/apiclick.aspx?ref=FexRss&amp;url=https%3a%2f%2fwww.thehindu.com%2fnews%2fdrains.ece&amp;c=1</link></item>'
+           '<item><title><![CDATA[Second story]]></title><link>https://example.org/two</link></item></channel></rss>')
+
+    class R:
+        text = rss
+        def raise_for_status(self): pass
+
+    monkeypatch.setattr(tools, "_ddg", ddg_fail)
+    monkeypatch.setattr(tools.httpx, "get", lambda *a, **k: R())
+    # search() looks the providers up when called, so patch the tuple's source functions through the module
+    hits, notes = tools.search("BBMP drains Bengaluru")
+    assert [h["href"] for h in hits] == ["https://www.thehindu.com/news/drains.ece", "https://example.org/two"]
+    assert hits[0]["title"] == "BBMP drains & monsoon" and hits[1]["title"] == "Second story"
+    assert any("DuckDuckGo failed" in n for n in notes)
+
+
+def test_all_providers_failing_keeps_editor_links(monkeypatch):
+    from content_studio import tools
+    from content_studio.schemas import Assignment
+
+    monkeypatch.setattr(tools, "search", lambda q, n=8: ([], ["DuckDuckGo failed: blocked", "Bing News returned no results."]))
+    page = "<html><title>Drains</title><body>" + "BBMP will desilt 40 drains before the monsoon. " * 10 + "</body></html>"
+    monkeypatch.setattr(tools, "fetch", lambda url, timeout=12: ("Drains", tools.html_to_text(page)))
+    srcs, notes = tools.gather_sources(Assignment(topic="BBMP drains", angle="", domain="civic", source_urls=["https://example.org/a"]))
+    assert len(srcs) == 1 and srcs[0].url == "https://example.org/a" and any("DuckDuckGo" in n for n in notes)

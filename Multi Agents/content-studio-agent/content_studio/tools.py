@@ -10,7 +10,7 @@ import html
 import ipaddress
 import re
 import socket
-from urllib.parse import urlsplit
+from urllib.parse import parse_qs, urlsplit
 
 import httpx
 
@@ -80,24 +80,65 @@ def fetch(url: str, timeout: float = 12.0) -> tuple[str, str]:
     raise ValueError("Too many redirects.")
 
 
-def search(query: str, max_results: int = 8) -> list[dict]:
+def _ddg(query: str, max_results: int) -> list[dict]:
     from ddgs import DDGS
 
     with DDGS() as d:
-        return list(d.text(query, region="in-en", max_results=max_results))
+        hits = list(d.text(query, region="in-en", max_results=max_results))
+        if not hits:  # the news index often answers when the web index is throttled
+            hits = list(d.news(query, region="in-en", max_results=max_results))
+    return hits
+
+
+def _rss_items(xml: str) -> list[tuple[str, str]]:
+    """(title, link) pairs from an RSS feed. A small parser, so untrusted XML never reaches an XML library."""
+    out = []
+    for item in re.findall(r"(?is)<item>(.*?)</item>", xml):
+        t = re.search(r"(?is)<title>(.*?)</title>", item)
+        l = re.search(r"(?is)<link>(.*?)</link>", item)
+        if t and l:
+            clean = lambda x: html.unescape(re.sub(r"(?s)<!\[CDATA\[(.*?)\]\]>", r"\1", x)).strip()
+            out.append((clean(t.group(1)), clean(l.group(1))))
+    return out
+
+
+def _bing_news(query: str, max_results: int) -> list[dict]:
+    """Bing News RSS. Its links carry the publisher's address in the url parameter."""
+    r = httpx.get("https://www.bing.com/news/search", params={"q": query, "format": "rss", "setmkt": "en-IN", "mkt": "en-IN"},
+                  headers={"User-Agent": "Mozilla/5.0 (compatible; ContentStudio/0.1)"}, timeout=12, follow_redirects=True)
+    r.raise_for_status()
+    hits = []
+    for title, link in _rss_items(r.text[:1_000_000]):
+        real = parse_qs(urlsplit(link).query).get("url", [link])[0]
+        hits.append({"title": title, "href": real})
+    return hits[:max_results]
+
+
+def search(query: str, max_results: int = 8) -> tuple[list[dict], list[str]]:
+    """Try each search provider in turn until one answers. Returns the hits and a note for every provider that failed."""
+    notes: list[str] = []
+    for name, fn in (("DuckDuckGo", _ddg), ("Bing News", _bing_news)):
+        try:
+            hits = fn(query, max_results)
+        except Exception as exc:
+            notes.append(f"{name} failed: {str(exc)[:120]}")
+            continue
+        if hits:
+            return hits, notes
+        notes.append(f"{name} returned no results.")
+    return [], notes
 
 
 def gather_sources(a: Assignment) -> tuple[list[Source], list[str]]:
     """Editor's links first, then search results. Returns sources and notes on what failed."""
     urls: list[tuple[str, str]] = [(u, "") for u in a.source_urls if u.strip()]
     notes: list[str] = []
-    try:
-        for hit in search(f"{a.topic} Bengaluru"):
-            url = hit.get("href") or hit.get("url") or ""
-            if url and not any(h in url for h in BLOCKED_HOSTS):
-                urls.append((url, hit.get("title", "")))
-    except Exception as exc:  # search outages should not stop the editor's own links
-        notes.append(f"Search failed: {exc}")
+    hits, search_notes = search(f"{a.topic} Bengaluru")
+    notes += search_notes  # a search outage must not stop the editor's own links
+    for hit in hits:
+        url = hit.get("href") or hit.get("url") or ""
+        if url and not any(h in url for h in BLOCKED_HOSTS):
+            urls.append((url, hit.get("title", "")))
     sources: list[Source] = []
     seen: set[str] = set()
     for url, title in urls:

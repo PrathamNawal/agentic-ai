@@ -78,7 +78,8 @@ def pipeline(a: Assignment, h: Harness, llm: LLM, *, sources: list[Source] | Non
         res.sources = sources
         if start == "researcher" or res.brief is None:
             if not sources:
-                raise RuntimeError("No usable source pages were found. " + " ".join(fetch_notes))
+                raise RuntimeError("No usable source pages were found. " + " ".join(fetch_notes)
+                                   + " Paste one or two links to news articles in the Source links box when you assign the story, and the agents will use those.")
             b, u = run_researcher(llm, h, a, sources, notes)
             if not b.claims:
                 raise RuntimeError("The researcher found no facts in the sources.")
