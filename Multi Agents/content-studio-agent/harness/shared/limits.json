@@ -1,0 +1,7 @@
+{
+  "headline_max_words": 14,
+  "intro_max_words": 40,
+  "body_min_words": 60,
+  "total_min_words": 80,
+  "total_max_words": 450
+}
