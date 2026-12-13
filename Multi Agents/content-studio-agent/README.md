@@ -178,7 +178,7 @@ uvicorn api.main:app --port 8000
 - MCP (streamable HTTP): `http://127.0.0.1:8000/mcp/`. For an MCP client that launches a command, use `python -m api.mcp_stdio`.
 - Add it to Claude Code: `claude mcp add --transport http content-studio http://127.0.0.1:8000/mcp/`
 
-Tests (23, all in demo mode):
+Tests (24, all in demo mode):
 
 ```bash
 python -m pytest -q
@@ -191,7 +191,7 @@ python -m pytest -q
 3. **Groq.** Create an API key at console.groq.com.
 4. **Streamlit.** At share.streamlit.io choose *Create app → Deploy a public app from GitHub*:
    - Repository `prathamnawal/agentic-ai`, branch `main` (after this work is merged)
-   - Main file path `Multi Agents/content-studio-agent/streamlit_app.py`
+   - Main file path `deploy/content-studio/streamlit_app.py`. This is a small launcher at a path with no spaces: Streamlit Cloud can't install requirements from a folder name that contains a space, like `Multi Agents`
    - Advanced settings: Python 3.12, and paste the secrets below
 5. Deploy. The URL looks like `https://<name>.streamlit.app`.
 

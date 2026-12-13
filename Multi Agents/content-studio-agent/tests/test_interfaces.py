@@ -59,3 +59,14 @@ def test_streamlit_app_renders():
     at = AppTest.from_file(APP, default_timeout=60).run()
     assert not at.exception
     assert any("Demo mode" in i.value for i in at.info)
+
+
+def test_cloud_entry_point_matches_and_renders():
+    from streamlit.testing.v1 import AppTest
+
+    root = Path(__file__).resolve().parents[3]
+    deploy = root / "deploy" / "content-studio"
+    strip = lambda p: [l for l in p.read_text().splitlines() if l.strip() and not l.startswith("#")]
+    assert strip(deploy / "requirements.txt") == strip(Path(APP).parent / "requirements.txt"), "keep both requirements files in sync"
+    at = AppTest.from_file(str(deploy / "streamlit_app.py"), default_timeout=60).run()
+    assert not at.exception
