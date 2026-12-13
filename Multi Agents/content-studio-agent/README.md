@@ -59,7 +59,7 @@ A lean multi-agent system that researches, writes and edits **Bangalore city new
 | 3. Writing | Reporter | Writes the draft in the fixed article layout | Writer agent |
 | 4. Editing | Sub-Editor | Checks language, style, length and headline; flags legal or sensitive-content risk | Editor agent |
 | 5. Final approval | Editor | Go / rework / kill | Human |
-| Ongoing | Agent owner | Watches runs, reviews traces, cost and guardrails, and improves the agents' prompts | Human |
+| Ongoing | Agent owner | Watches runs, reviews traces, cost and guardrails, and improves the agents' harnesses | Human |
 
 ---
 
@@ -78,12 +78,12 @@ A lean multi-agent system that researches, writes and edits **Bangalore city new
 
 | Block | What it is |
 |---|---|
-| **Run store** | One record per story: state, every agent's output, the prompt versions used, and the editor's feedback |
+| **Run store** | One record per story: state, every agent's output, the harness version used, and the editor's feedback |
 | **Orchestrator** | Reads the run store and runs the next step: Researcher → Writer → Editor |
 | **Tools per agent** | Researcher: web search and fetch. Writer: article template. Editor: style guide and legal / sensitivity checklist |
 | **Desk** | The editor's interface: assign stories, review drafts with sources and flags, go / rework / kill |
-| **Control room** | The agent owner's interface: watch runs live, inspect traces, cost and guardrails, edit prompts, compare versions |
-| **Foundation layer** | Tracing, evals, cost and latency, guardrails, prompt registry, human feedback |
+| **Control room** | The agent owner's interface: watch runs live, inspect traces, cost and guardrails, review harness changes, compare versions |
+| **Foundation layer** | Tracing, evals, cost and latency, guardrails, harness registry, human feedback |
 
 ```
 Human (editor) ──► Desk ───────┐
@@ -103,17 +103,18 @@ The pipeline is built once as a core, and each interface is a thin layer on top 
 
 ### Improvement loop
 
-How the agents get better over time:
+Modelled on [Harness²](https://github.com/google-research/harness2) from Google Research. A **harness** is everything around the model: system prompt, guardrails, memory, tool guidance, subagents, skills, scripts and plugins. The loop improves all of it, not just the prompt.
 
 ```
-Run stories → Collect feedback → Change one prompt → Compare on test set → Promote or roll back
-     ▲                                                                              │
-     └──────────────────────────────── next round ─────────────────────────────────┘
+Run and collect failures → Diagnose root cause → Propose harness edits → Probe on test set → You adopt or reject
+        ▲                                                                                          │
+        └──────────────── next round starts from the adopted harness and its lessons ──────────────┘
 ```
 
-- Change one prompt per round and compare on the same fixed test set.
-- Keep a hold-out of stories that are never tuned against.
-- With 10–20 stories, trust only clear gaps.
+- An improver LLM reads the traces of failed runs and names which component is at fault.
+- Candidates are probed against the current harness on the same stories. The hold-out set is never used for tuning.
+- You decide what is adopted. Evidence-backed lessons are saved for the next round.
+- On the zero-cost Groq setup, each round is small: a few failed stories and one candidate.
 
 ---
 
@@ -124,6 +125,8 @@ Run stories → Collect feedback → Change one prompt → Compare on test set �
 - **The human holds both editorial chairs:** assignment and final approval.
 - **Core first, interfaces on top:** an MCP server for the Desk and Opik's screens for the Control room in phase 1, then one web app in phase 2.
 - **Evals, tracing and cost tracking are in v1**, not added later.
+- **The improvement loop changes the whole harness**, following Harness², and the agent owner adopts or rejects each change.
+- **Zero cost:** Groq on its free tier, with the key supplied through an environment variable.
 - **Opik is the proposed observability stack**, pending verification of what it covers.
 
 ---
@@ -135,7 +138,8 @@ Run stories → Collect feedback → Change one prompt → Compare on test set �
 - [ ] Define the run store record and run states
 - [ ] Build the core pipeline, orchestrator and Desk MCP server
 - [ ] Set up Opik; build the golden test set and eval checks
-- [ ] Prompt registry with version pinning, and the feedback-to-test-set step
+- [ ] Harness registry with version pinning, and the feedback-to-test-set step
+- [ ] Improver agent, probe runner and lessons store
 - [ ] Phase 2: web app with Desk and Control room tabs
 - [ ] **Magazine skill:** turn an approved article into a digital magazine page (blocked until the reference design is accessible)
 - [ ] Later: a separate City Editor agent to pitch stories
