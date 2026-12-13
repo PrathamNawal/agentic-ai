@@ -8,16 +8,16 @@ See [PROJECT.md](PROJECT.md) for scope, roles and decisions. This file covers **
 
 ## At a glance
 
-| # | Phase | Goal | Main output | Exit gate | Rough effort |
+| # | Phase | Goal | Main output | Exit gate | Rough time |
 |---|---|---|---|---|---|
-| 1 | Define | Agree on what "good" means | `AGENT_BRIEF.md` | Success metrics and scope signed off | 2–3 days |
-| 2 | Design | Freeze the contracts before writing code | `DESIGN_DOC.md` | Schemas, prompts v0 and the Opik decision are fixed | 1 week |
-| 3 | Build | One story runs end to end, traced | Code: pipeline, foundation layer, Desk MCP | A real story goes from `assign_story` to `approve`, visible in Opik | 2–3 weeks |
-| 4 | Evaluate | Measure a baseline on a fixed test set | `EVAL_SCORECARD.md` | Baseline meets the thresholds set in Phase 1 | 1 week |
-| 5 | Operate | Use it every day and improve it in rounds | `OPS_RUNBOOK.md` | 2 weeks of real use, at least 2 improvement rounds | Ongoing |
+| 1 | Define | Agree on what "good" means | `AGENT_BRIEF.md` | Success metrics and scope signed off | ~1 hour of your decisions |
+| 2 | Design | Freeze the contracts before writing code | `DESIGN_DOC.md` | Schemas, prompts v0 and the Opik decision are fixed | 2–3 hours |
+| 3 | Build | One story runs end to end, traced | Code: pipeline, foundation layer, Desk MCP | A real story goes from `assign_story` to `approve`, visible in Opik | A few hours with a coding agent |
+| 4 | Evaluate | Measure a baseline on a fixed test set | `EVAL_SCORECARD.md` | Baseline meets the thresholds set in Phase 1 | Half a day to a day, mostly checking the test set |
+| 5 | Operate | Use it every day and improve it in rounds | `OPS_RUNBOOK.md` | 2 weeks of real use, at least 2 improvement rounds | 2 weeks of real use |
 | 6 | Expand (v2) | Better interfaces and new output formats | Web app, magazine skill | Driven by needs found in Phase 5 | Later |
 
-Effort figures are estimates for one person working part-time. Treat them as a guide, not a deadline.
+Times assume the code is written with a coding agent, so writing code is not the slow part. The time goes into three things a coding agent can't do for you: your decisions (Phases 1–2), checking that the test stories and their facts are right (Phase 4), and real use on real stories (Phase 5), which is set by the calendar, not by build speed.
 
 ```
 Define ─► Design ─► Build ─────────────► Evaluate ─► Operate ─► Expand (v2)
