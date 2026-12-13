@@ -34,11 +34,24 @@ STATE_LABEL = {
 
 # ---------------------------------------------------------------- access
 
+@st.cache_resource
+def app_version() -> str:
+    """The commit this deployment runs, so it is clear whether a fix has gone live."""
+    import subprocess
+
+    try:
+        return subprocess.run(["git", "rev-parse", "--short", "HEAD"], capture_output=True, text=True, timeout=5,
+                              cwd=Path(__file__).resolve().parent).stdout.strip() or "unknown"
+    except Exception:
+        return "unknown"
+
+
 def groq_key_box():
     """Each person brings their own Groq key. It stays in this browser session only."""
     use_session_groq_key(st.session_state.get("groq_key"))
     s = get_settings()
     with st.sidebar:
+        st.caption(f"Version {app_version()}")
         if s.groq_key_source == "server":
             st.caption("Agents: real (the app's own Groq key).")
             return

@@ -320,3 +320,27 @@ def test_pick_model_skips_audio_and_guard_models():
     assert pick_model(["whisper-large-v3", "meta-llama/llama-guard-4-12b", "llama-3.1-8b-instant"]) == "llama-3.1-8b-instant"
     assert pick_model(["a-new-model", "whisper-large-v3"]) == "a-new-model"
     assert pick_model(["whisper-large-v3"]) is None
+
+
+def test_unreadable_model_list_gives_a_clear_message(monkeypatch):
+    from content_studio import llm
+    from content_studio.llm import AgnoGroqLLM, LLMError
+    from content_studio.schemas import Choice
+    from agno.run.base import RunStatus
+    import agno.agent
+
+    class FakeAgent:
+        def __init__(self, **kw):
+            pass
+
+        def run(self, prompt):
+            return type("O", (), {"status": RunStatus.error, "content": '{"error":{"code":"model_not_found"}}', "metrics": None})()
+
+    def no_list(key):
+        raise RuntimeError("403 forbidden")
+
+    monkeypatch.setattr(agno.agent, "Agent", FakeAgent)
+    monkeypatch.setattr(llm, "list_models", no_list)
+    llm._resolved.clear()
+    with pytest.raises(LLMError, match="AGENT_MODEL"):
+        AgnoGroqLLM("gone-model", "gsk_x", retries=0).structured("x", "s", "p", Choice)

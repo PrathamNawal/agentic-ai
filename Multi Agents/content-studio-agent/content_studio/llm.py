@@ -134,7 +134,11 @@ class AgnoGroqLLM(LLM):
                     msg = str(out.content)[:500]
                     if "model_not_found" in msg and not switched:
                         # The model was retired or this key can't use it: switch to one it can. This costs no retry.
-                        better = pick_model(list_models(self.api_key), avoid=self.model)
+                        try:
+                            better = pick_model(list_models(self.api_key), avoid=self.model)
+                        except Exception as exc:
+                            raise LLMError(f"{role}: the model {self.model} is not available to this key, and the list of models could not be read: {exc}. "
+                                           "Set AGENT_MODEL in the secrets to a model from console.groq.com/docs/models.", spent) from exc
                         if not better:
                             raise LLMError(f"{role}: Groq lists no usable chat model for this key.", spent)
                         _resolved[(self._fingerprint(), configured)] = better
