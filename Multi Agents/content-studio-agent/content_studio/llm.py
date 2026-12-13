@@ -17,7 +17,7 @@ from typing import Callable, TypeVar
 
 from pydantic import BaseModel, ValidationError
 
-from .config import PRICES, get_settings
+from .config import FALLBACK_PRICE, PRICES, get_settings
 
 T = TypeVar("T", bound=BaseModel)
 
@@ -31,12 +31,14 @@ class Usage:
 
     @property
     def cost_usd(self) -> float:
-        pin, pout = PRICES.get(self.model, (0.0, 0.0))
+        pin, pout = PRICES.get(self.model, FALLBACK_PRICE)
         return (self.tokens_in * pin + self.tokens_out * pout) / 1_000_000
 
 
 class LLMError(RuntimeError):
-    pass
+    def __init__(self, msg: str, usage: "Usage | None" = None):
+        super().__init__(msg)
+        self.usage = usage
 
 
 class LLM:
@@ -75,9 +77,12 @@ class AgnoGroqLLM(LLM):
         from agno.agent import Agent
         from agno.models.groq import Groq
 
+        from agno.run.base import RunStatus
+
         last_err: Exception | None = None
+        spent = Usage(model=self.model)
+        t0 = time.time()
         for attempt in range(self.retries + 1):
-            t0 = time.time()
             agent = Agent(
                 name=role,
                 model=Groq(id=self.model, api_key=self.api_key, temperature=0.2),
@@ -88,18 +93,28 @@ class AgnoGroqLLM(LLM):
             )
             try:
                 out = agent.run(prompt if attempt == 0 else prompt + f"\n\nYour last answer was invalid: {last_err}. Reply with valid JSON only.")
-                obj = _parse(out.content, schema)
                 m = out.metrics
-                usage = Usage(
-                    model=self.model,
-                    tokens_in=int(getattr(m, "input_tokens", 0) or 0),
-                    tokens_out=int(getattr(m, "output_tokens", 0) or 0),
-                    seconds=time.time() - t0,
-                )
-                return obj, usage
-            except (ValidationError, LLMError, json.JSONDecodeError) as exc:
+                spent.tokens_in += int(getattr(m, "input_tokens", 0) or 0)
+                spent.tokens_out += int(getattr(m, "output_tokens", 0) or 0)
+                # Agno does not raise on a provider error: it returns status=error with the error text as content.
+                if getattr(out, "status", None) == RunStatus.error:
+                    msg = str(out.content)[:500]
+                    if attempt < self.retries and ("rate_limit" in msg or "429" in msg or "503" in msg):
+                        time.sleep(5 * (attempt + 1))
+                        last_err = LLMError(msg)
+                        continue
+                    raise LLMError(f"{role}: the model call failed: {msg}", spent)
+                obj = _parse(out.content, schema)
+                spent.seconds = time.time() - t0
+                return obj, spent
+            except (ValidationError, json.JSONDecodeError) as exc:
                 last_err = exc
-        raise LLMError(f"{role}: no valid answer after {self.retries + 1} attempts: {last_err}")
+            except LLMError as exc:
+                if exc.usage is not None:
+                    raise
+                last_err = exc
+        spent.seconds = time.time() - t0
+        raise LLMError(f"{role}: no valid answer after {self.retries + 1} attempts: {last_err}", spent)
 
 
 class MockLLM(LLM):

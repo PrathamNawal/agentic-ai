@@ -117,7 +117,7 @@ One round improves one failure:
 8. **Adopt.** The owner adopts the change, which goes live at once; with a GitHub token a draft pull request is also opened. Adoption needs the owner's blind pick to be the proposed output, and a hold-out that got no worse. Rejecting changes nothing.
 9. **Reflect.** After adoption, a lesson is saved for that story type. Later stories of that type read it first. The owner can retire a lesson.
 
-Budget per round: 4 story re-runs and 3 improver sessions. This follows Harness²'s budget at its smallest setting. Our estimate is about $2 and 10 minutes. Per-story improvement (running the loop on every story) is out of scope for v1 because it would multiply the cost of each article by about 5.
+Budget per round: 4 story re-runs and 3 improver steps (two candidates and a compose, each retried once at most, plus the blind pick: at most 7 calls), and $3. This follows Harness²'s budget at its smallest setting. Our estimate is about $2 and 10 minutes. Per-story improvement (running the loop on every story) is out of scope for v1 because it would multiply the cost of each article by about 5.
 
 Rules:
 - One failure and one change per round. Other failures wait.
@@ -147,14 +147,18 @@ Made during the build, so that you only had to decide the big things. Change any
 |---|---|---|
 | Agents use `llama-3.3-70b-versatile`; the improver uses `openai/gpt-oss-120b` | Good structured output on Groq at low cost | `AGENT_MODEL`, `IMPROVER_MODEL` secrets |
 | Groq prices in the code are estimates | Used only for the cost budget and dashboards | `PRICES` in `content_studio/config.py` |
-| Budget: $0.50 per story, $3 per improvement round; at most 6 pages, 20 claims | Keeps a runaway run cheap | `content_studio/config.py` |
+| Budget: $0.50 per pipeline pass, $1.50 per story across reworks, $3 per improvement round; at most 6 pages, 20 claims. A model missing from the price table is charged at $1 / $3 per million tokens, so the budgets still hold | Keeps a runaway run cheap | `content_studio/config.py` |
 | Web search is DuckDuckGo (no key), region India; social media pages are skipped | Free and keyless for v1. Editor-supplied links are fetched first | `content_studio/tools.py` |
 | The MCP server and REST API run on your machine, not on Streamlit Cloud | Streamlit Cloud runs only the Streamlit app. Both connect to the same Supabase database, so they see the same stories | Host `api/main.py` on any Python host later |
 | The MCP server accepts only local host names by default | Protects against DNS-rebinding attacks while it runs locally | `api/main.py` when hosting it |
 | Demo mode when there is no `GROQ_API_KEY` | Every flow can be tried and tested without spending credit | `CONTENT_STUDIO_MOCK` |
 | The starter eval stories use invented sources | They test the agents' behaviour, not facts. Replace them with checked real stories in Phase 4 | `content_studio/evals/stories.json` |
 | One open improvement proposal at a time | One change per round, as in Harness² | `service.run_improvement` |
-| The app is protected by one shared password | Enough for a single owner-editor; real sign-in comes with more users | `APP_PASSWORD` |
+| The app is protected by one shared password, required whenever real agents are on | Enough for a single owner-editor; real sign-in comes with more users | `APP_PASSWORD` |
+| Source links are fetched only from public addresses, with each redirect re-checked and at most 2 MB read | Stops a link from reaching internal services | `content_studio/tools.py` |
+| The REST API answers only to `localhost` and `127.0.0.1` | Stops a web page from reaching it through DNS rebinding. Set `CONTENT_STUDIO_ALLOWED_HOSTS` and a token to host it | `api/main.py` |
+| Only the owner may change `shared/limits.json`; the improver may not | The evals score layout against these limits, so the improver could otherwise pass by moving them | `content_studio/harness.py` |
+| A change is adopted only if the test set got better, nothing got worse, and the harness has not changed since the round ran | Stops a stale proposal from undoing a later edit | `service.adopt_proposal` |
 
 ## Backlog
 

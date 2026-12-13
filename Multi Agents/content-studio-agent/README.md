@@ -178,7 +178,7 @@ uvicorn api.main:app --port 8000
 - MCP (streamable HTTP): `http://127.0.0.1:8000/mcp/`. For an MCP client that launches a command, use `python -m api.mcp_stdio`.
 - Add it to Claude Code: `claude mcp add --transport http content-studio http://127.0.0.1:8000/mcp/`
 
-Tests (17, all in demo mode):
+Tests (23, all in demo mode):
 
 ```bash
 python -m pytest -q
@@ -207,7 +207,7 @@ GITHUB_TOKEN = "..."
 GITHUB_REPO = "prathamnawal/agentic-ai"
 ```
 
-Set `APP_PASSWORD`: a public Streamlit app can be opened by anyone with the link, and every story spends your Groq credit.
+`APP_PASSWORD` is required once `GROQ_API_KEY` is set: a public Streamlit app can be opened by anyone with the link, and every story spends your Groq credit, so the app refuses to start without one.
 
 ## Code
 

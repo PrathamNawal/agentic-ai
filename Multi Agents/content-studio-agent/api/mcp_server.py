@@ -74,6 +74,12 @@ def rework_story(run_id: str, agent: str, note: str) -> dict:
 
 
 @mcp.tool()
+def retry_story(run_id: str) -> dict:
+    """Run a failed story again from the step where it stopped. Does not count as a rework."""
+    return _brief(service.retry(run_id))
+
+
+@mcp.tool()
 def kill_story(run_id: str, reason: str) -> dict:
     """Kill a story. The reason goes to the agent owner's improvement inbox."""
     return _brief(service.kill(run_id, reason))

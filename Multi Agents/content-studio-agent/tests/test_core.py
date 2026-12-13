@@ -95,28 +95,144 @@ def test_base_harness_misses_casualty_flags():
     assert [f["story_id"] for f in inbox] == ["events-crush"], "hold-out stories never reach the inbox"
 
 
+def _proposed_letter(pid):
+    """Read the hidden answer straight from the store, as only a test may."""
+    from content_studio import store
+
+    with store.session() as db:
+        return "B" if db.get(store.ProposalRow, pid).b_is_proposed else "A"
+
+
 def test_improvement_round_fixes_test_and_holdout_and_needs_owner_pick():
     service.run_evals()
     f = service.list_failures("new")[0]
     p = service.run_improvement(f["id"])
     assert p["status"] == "ready"
+    assert p["b_is_proposed"] is None and p["improver_pick"] == "", "blind until the owner picks"
     assert any(e["path"].startswith("editor/") for e in p["composition"]["edits"])
-    hold = next(m for m in p["metrics"] if m["name"].startswith("Hold-out"))
-    assert hold["after"] == "2/2" and not hold["worse"]
+    assert all(m["after"] in ("5/5", "2/2", "100%") for m in p["metrics"])
     with pytest.raises(TransitionError):  # no pick yet
         service.adopt_proposal(p["id"])
-    proposed = "B" if p["b_is_proposed"] else "A"
+
+    # Picking the current harness's output blocks adoption, and a pick can't be changed.
+    proposed = _proposed_letter(p["id"])
     wrong = "A" if proposed == "B" else "B"
-    service.record_pick(p["id"], wrong)
-    with pytest.raises(TransitionError):  # picked the current harness's output
+    assert service.record_pick(p["id"], wrong)["b_is_proposed"] is not None
+    with pytest.raises(TransitionError):
         service.adopt_proposal(p["id"])
-    service.record_pick(p["id"], proposed)
+    with pytest.raises(TransitionError):
+        service.record_pick(p["id"], proposed)
+    service.reject_proposal(p["id"])
+
+    # A new round on the rejected failure, picked right, can be adopted.
+    p = service.run_improvement(f["id"])
+    service.record_pick(p["id"], _proposed_letter(p["id"]))
     before = service.harness_version()
     assert service.adopt_proposal(p["id"])["status"] == "adopted"
     assert service.harness_version() != before
     assert service.list_lessons()[0]["domain"] == "events"
     ev = service.run_evals()
     assert ev["summary"]["test"]["passed"] == 5 and ev["summary"]["holdout"]["passed"] == 2
+
+
+def test_adopt_refuses_when_harness_changed_after_the_round():
+    service.run_evals()
+    p = service.run_improvement(service.list_failures("new")[0]["id"])
+    service.record_pick(p["id"], _proposed_letter(p["id"]))
+    path = "writer/system-prompt.md"
+    cur = next(f for f in service.harness_files() if f["path"] == path)["content"]
+    service.save_harness_file(path, cur + "\nKeep sentences short.\n")
+    with pytest.raises(TransitionError):
+        service.adopt_proposal(p["id"])
+
+
+def test_improver_may_not_edit_limits():
+    from content_studio.improve import _valid_edits
+
+    with pytest.raises(H.InvalidEdit):
+        _valid_edits([{"path": "shared/limits.json", "content": '{"headline_max_words": 99}'}])
+    with pytest.raises(H.InvalidEdit):  # owner edits must keep every key
+        H.validate_edit("shared/limits.json", '{"headline_max_words": 14}')
+    with pytest.raises(H.InvalidEdit):
+        H.validate_edit("editor/skills/x-risks/SKILL.md\n", "x")
+
+
+def test_failed_story_can_be_retried(monkeypatch):
+    from content_studio import agents
+
+    real = agents.run_writer
+
+    def boom(*a, **k):
+        from content_studio.llm import LLMError
+        raise LLMError("rate_limit_exceeded")
+
+    monkeypatch.setattr("content_studio.orchestrator.run_writer", boom)
+    r = assign()
+    assert r["state"] == "failed" and "rate_limit" in r["error"]
+    monkeypatch.setattr("content_studio.orchestrator.run_writer", real)
+    r = service.retry(r["id"])
+    assert r["state"] == "awaiting_approval" and r["rework_count"] == 0
+
+
+def test_safety_net_flags_unsourced_intro_and_unknown_claims():
+    from content_studio import mock as M
+    from content_studio.orchestrator import pipeline
+    from content_studio.llm import MockLLM
+    from content_studio.schemas import Assignment
+
+    a = Assignment(topic="BBMP desilting of stormwater drains before monsoon", angle="", domain="civic")
+    h = H.load()
+    real_write = M.write
+
+    def bad_write(*args, **kw):
+        d = real_write(*args, **kw)
+        d.intro.claim_ids = []
+        d.body[0].claim_ids = ["c99"]
+        return d
+
+    import content_studio.mock as mm
+    mm.write = bad_write
+    try:
+        r = pipeline(a, h, MockLLM())
+    finally:
+        mm.write = real_write
+    types = {f.type for f in r.edited.flags if f.severity == "high"}
+    assert {"Intro has no source", "Fact not in the brief"} <= types
+
+
+def test_llm_provider_error_is_not_an_empty_brief():
+    from content_studio.llm import AgnoGroqLLM, LLMError
+    from content_studio.schemas import ResearchBrief
+    from agno.run.base import RunStatus
+    import agno.agent
+
+    class FakeOut:
+        status = RunStatus.error
+        content = '{"error":{"message":"Invalid API Key","code":"invalid_api_key"}}'
+        metrics = None
+
+    class FakeAgent:
+        def __init__(self, **kw):
+            pass
+
+        def run(self, prompt):
+            return FakeOut()
+
+    orig = agno.agent.Agent
+    agno.agent.Agent = FakeAgent
+    try:
+        with pytest.raises(LLMError, match="Invalid API Key"):
+            AgnoGroqLLM("llama-3.3-70b-versatile", "k").structured("researcher", "s", "p", ResearchBrief)
+    finally:
+        agno.agent.Agent = orig
+
+
+def test_fetch_refuses_private_addresses():
+    from content_studio import tools
+
+    for url in ("http://127.0.0.1/", "http://169.254.169.254/latest/meta-data/", "http://10.0.0.5/x", "http://localhost:8000/"):
+        with pytest.raises(ValueError):
+            tools.fetch(url)
 
 
 def test_one_open_proposal_at_a_time():

@@ -44,7 +44,7 @@ class InvalidEdit(ValueError):
 
 
 def validate_edit(path: str, content: str) -> None:
-    if path not in EDITABLE_PATHS and not SKILL_PATH.match(path):
+    if path not in EDITABLE_PATHS and not SKILL_PATH.fullmatch(path):
         raise InvalidEdit(f"'{path}' is not an editable harness file.")
     if not content.strip():
         raise InvalidEdit(f"'{path}' would be empty.")
@@ -52,9 +52,24 @@ def validate_edit(path: str, content: str) -> None:
         raise InvalidEdit(f"'{path}' is longer than {MAX_FILE_CHARS} characters.")
     if path.endswith(".json"):
         try:
-            json.loads(content)
+            data = json.loads(content)
         except json.JSONDecodeError as exc:
             raise InvalidEdit(f"'{path}' is not valid JSON: {exc}") from exc
+        if path == LIMITS_PATH:
+            _validate_limits(data)
+
+
+LIMITS_PATH = "shared/limits.json"
+LIMIT_KEYS = ("headline_max_words", "intro_max_words", "body_min_words", "total_min_words", "total_max_words")
+# The improver may not touch the limits: the evals score layout against them, so it could pass by moving the goalposts.
+IMPROVER_LOCKED = {LIMITS_PATH}
+
+
+def _validate_limits(data) -> None:
+    if not isinstance(data, dict) or any(not isinstance(data.get(k), int) or not 1 <= data[k] <= 2000 for k in LIMIT_KEYS):
+        raise InvalidEdit(f"'{LIMITS_PATH}' needs whole numbers from 1 to 2000 for: {', '.join(LIMIT_KEYS)}.")
+    if data["total_min_words"] > data["total_max_words"]:
+        raise InvalidEdit("total_min_words is larger than total_max_words.")
 
 
 def read_repo_files() -> dict[str, str]:

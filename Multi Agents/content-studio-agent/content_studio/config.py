@@ -24,6 +24,8 @@ PRICES = {
     "openai/gpt-oss-120b": (0.15, 0.75),
     "mock": (0.0, 0.0),
 }
+# A model missing from PRICES is charged at this rate, so the budgets still hold.
+FALLBACK_PRICE = (1.00, 3.00)
 
 # Per-story limits enforced by the guardrails.
 MAX_PAGES = 6
@@ -31,6 +33,10 @@ MAX_CLAIMS = 20
 MAX_STEPS = 12
 MAX_COST_PER_STORY_USD = 0.50
 MAX_COST_PER_ROUND_USD = 3.00
+# Improver calls per round: two candidates and a compose, each retried once at most, plus the blind pick.
+MAX_IMPROVER_CALLS = 7
+# Total spend allowed on one story across all its reworks.
+MAX_COST_PER_RUN_USD = 1.50
 
 
 def _secret(name: str) -> str | None:

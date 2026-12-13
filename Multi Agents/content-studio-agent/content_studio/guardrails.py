@@ -6,14 +6,17 @@ import re
 
 from .schemas import Claim, Draft, ResearchBrief, Source
 
+# Defence in depth only. The real protections are: sources are passed to the
+# model as marked, untrusted data; every quote is checked against its page; and
+# code adds high flags for anything unsourced, which the human must acknowledge.
 INJECTION_PATTERNS = [
-    r"ignore (all |any )?(previous|prior|above) instructions",
-    r"disregard (all |any )?(previous|prior|above)",
-    r"you are (now )?(an? )?(ai|assistant|language model)",
-    r"system prompt",
+    r"(ignore|disregard|forget|override)\s+(all\s+|any\s+|the\s+|your\s+)*(previous|prior|above|earlier|preceding|system)\s+(instructions|prompts?|rules|messages)",
+    r"you are (now )?(an? )?(ai|assistant|language model|llm|chatbot)\b",
+    r"(reveal|print|show|repeat) (your|the) (system )?(prompt|instructions)",
     r"\bas an ai\b",
-    r"new instructions:",
-    r"do not tell the (user|editor)",
+    r"new instructions\s*:",
+    r"do not tell the (user|editor|human)",
+    r"</?(system|assistant|instructions?)>",
 ]
 
 
@@ -43,7 +46,7 @@ def check_sources(sources: list[Source]) -> tuple[list[Source], list[dict]]:
     """Drop pages that carry instructions aimed at a model."""
     kept, out = [], []
     for s in sources:
-        hit = injection_check(s.fetched_text)
+        hit = injection_check(s.title + "\n" + s.fetched_text)
         if hit:
             out.append(result("Injection check", "blocked", f"Dropped '{s.title}': it contains \"{hit}\"."))
         else:
@@ -79,6 +82,11 @@ def check_brief(brief: ResearchBrief, sources: list[Source], max_claims: int) ->
 def unsupported_claim_ids(brief: ResearchBrief, sources: list[Source]) -> set[str]:
     by_id = {s.id: s for s in sources}
     return {c.id for c in brief.claims if not claim_supported(c, by_id)}
+
+
+def has_fact(text: str) -> bool:
+    """A paragraph with a number or a quotation states a fact that needs a source."""
+    return bool(re.search(r"\d|\"|“|\bsaid\b", text))
 
 
 def layout_check(d: Draft, limits: dict) -> list[dict]:

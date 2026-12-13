@@ -35,16 +35,28 @@ STATE_LABEL = {
 # ---------------------------------------------------------------- access
 
 def gate() -> bool:
-    pw = get_settings().app_password
-    if not pw or st.session_state.get("authed"):
+    s = get_settings()
+    pw = s.app_password
+    if not pw:
+        if s.mock:
+            return True  # demo mode spends nothing, so it may run open
+        st.title("Content Studio")
+        st.error("Set APP_PASSWORD in the app's secrets. The real agents spend your Groq credit, so the app will not run without a password.")
+        return False
+    if st.session_state.get("authed"):
         return True
     st.title("Content Studio")
+    tries = st.session_state.get("tries", 0)
+    if tries >= 5:
+        st.error("Too many wrong passwords. Reload the page to try again.")
+        return False
     with st.form("login"):
         given = st.text_input("Password", type="password")
         if st.form_submit_button("Open", type="primary"):
-            if hmac.compare_digest(given, pw):
+            if hmac.compare_digest(given.encode(), pw.encode()):
                 st.session_state.authed = True
                 st.rerun()
+            st.session_state.tries = tries + 1
             st.error("That password is wrong.")
     return False
 
@@ -128,8 +140,12 @@ def story(rid: str):
         st.rerun()
     st.caption(f"{r['domain'].title()} · {STATE_LABEL.get(r['state'], r['state'])} · run {r['id']} · "
                f"{r['seconds']:.0f}s · ${r['cost_usd']:.3f} · harness {r['harness_version']}")
-    if r["state"] in ("failed",):
+    if r["state"] == "failed":
         st.error(f"The pipeline stopped: {r['error']}")
+        if st.button("Retry", type="primary"):
+            with st.spinner("Running it again…"):
+                act(service.retry, rid)
+            st.rerun()
     if r["state"] in ("assigned", "reworking") and st.button("Run the agents now", type="primary"):
         with st.spinner("Working…"):
             act(service.process, rid)
@@ -253,7 +269,7 @@ def overview_tab():
 
 
 def improve_tab():
-    fs = [f for f in service.list_failures() if f["status"] in ("new", "ready", "rejected")]
+    fs = [f for f in service.list_failures() if f["status"] in ("new", "running", "ready", "rejected")]
     st.caption("Every rework, kill, guardrail block and failed eval lands here. A round finds the root cause, "
                "tries a general fix and a story-type fix, and shows you two outputs blind. You adopt or reject.")
     if not fs:
@@ -262,7 +278,7 @@ def improve_tab():
     left, right = st.columns([1, 2], gap="large")
     with left:
         for f in fs:
-            tag = {"new": "", "ready": " · ⏳ waiting for you", "rejected": " · rejected"}[f["status"]]
+            tag = {"new": "", "running": " · ⚙️ round running", "ready": " · ⏳ waiting for you", "rejected": " · rejected"}[f["status"]]
             if st.button(f"**{f['title'][:60]}**  \n{f['kind']} · {f['domain']} · {f['agent']}{tag}", key=f"f-{f['id']}", use_container_width=True,
                          type="primary" if st.session_state.get("failure_id") == f["id"] else "secondary"):
                 st.session_state.failure_id = f["id"]
@@ -275,6 +291,9 @@ def improve_tab():
             return
         st.markdown(f"#### {f['title']}")
         st.markdown(f"**Evidence.** {f['evidence']}")
+        if f["status"] == "running":
+            st.info("An improvement round is running for this failure.")
+            return
         if f["status"] in ("new", "rejected"):
             c1, c2 = st.columns(2)
             if c1.button("Run improvement round", type="primary", use_container_width=True):

@@ -159,7 +159,7 @@ Testing each agent on saved inputs means a better score comes from that agent's 
 
 **Phase exit gate:** one real Bangalore story goes from assign to approve on the deployed web app, fully traced, and the starter evals pass.
 
-**Status:** built and tested in demo mode (17 automated tests). Needs your keys and the deploy to pass the exit gate.
+**Status:** built and tested in demo mode (23 automated tests) and reviewed independently; the review's 12 findings are fixed. Needs your keys and the deploy to pass the exit gate.
 
 ---
 

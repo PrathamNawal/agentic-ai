@@ -7,7 +7,10 @@ is a page we actually fetched and can check the quotes against.
 from __future__ import annotations
 
 import html
+import ipaddress
 import re
+import socket
+from urllib.parse import urlsplit
 
 import httpx
 
@@ -35,13 +38,46 @@ def title_of(raw: str, fallback: str) -> str:
     return html.unescape(m.group(1)).strip()[:200] if m else fallback
 
 
+MAX_BYTES = 2_000_000
+MAX_REDIRECTS = 5
+
+
+def check_url(url: str) -> None:
+    """Refuse anything but public http(s) hosts, so a source link can't reach internal services."""
+    u = urlsplit(url)
+    if u.scheme not in ("http", "https") or not u.hostname:
+        raise ValueError(f"Only http and https links can be fetched: {url[:100]}")
+    try:
+        infos = socket.getaddrinfo(u.hostname, u.port or (443 if u.scheme == "https" else 80), proto=socket.IPPROTO_TCP)
+    except socket.gaierror as exc:
+        raise ValueError(f"Can't resolve {u.hostname}") from exc
+    for info in infos:
+        ip = ipaddress.ip_address(info[4][0])
+        if not ip.is_global or ip.is_multicast:
+            raise ValueError(f"{u.hostname} is not a public address.")
+
+
 def fetch(url: str, timeout: float = 12.0) -> tuple[str, str]:
-    r = httpx.get(url, headers={"User-Agent": USER_AGENT}, timeout=timeout, follow_redirects=True)
-    r.raise_for_status()
-    ctype = r.headers.get("content-type", "")
-    if "html" not in ctype and "text" not in ctype:
-        raise ValueError(f"Not a text page: {ctype}")
-    return title_of(r.text, url), html_to_text(r.text)[:PAGE_CHARS]
+    """Fetch a page: public hosts only, every redirect re-checked, at most 2 MB read."""
+    with httpx.Client(headers={"User-Agent": USER_AGENT}, timeout=timeout, follow_redirects=False) as c:
+        for _ in range(MAX_REDIRECTS + 1):
+            check_url(url)
+            with c.stream("GET", url) as r:
+                if r.is_redirect:
+                    url = str(r.url.join(r.headers.get("location", "")))
+                    continue
+                r.raise_for_status()
+                ctype = r.headers.get("content-type", "")
+                if "html" not in ctype and "text" not in ctype:
+                    raise ValueError(f"Not a text page: {ctype}")
+                body = bytearray()
+                for chunk in r.iter_bytes():
+                    body.extend(chunk)
+                    if len(body) > MAX_BYTES:
+                        break
+                raw = body[:MAX_BYTES].decode(r.encoding or "utf-8", errors="replace")
+                return title_of(raw, url), html_to_text(raw)[:PAGE_CHARS]
+    raise ValueError("Too many redirects.")
 
 
 def search(query: str, max_results: int = 8) -> list[dict]:

@@ -80,7 +80,10 @@ def pipeline(a: Assignment, h: Harness, llm: LLM, *, sources: list[Source] | Non
             if not sources:
                 raise RuntimeError("No usable source pages were found. " + " ".join(fetch_notes))
             b, u = run_researcher(llm, h, a, sources, notes)
+            if not b.claims:
+                raise RuntimeError("The researcher found no facts in the sources.")
             checks = inj + G.check_brief(b, sources, MAX_CLAIMS)
+            b.claims = b.claims[:MAX_CLAIMS]
             record("researcher", u, h.files_for("researcher"), f"{len(b.claims)} claims from {len(sources)} sources. {len(fetch_notes)} fetch problems.",
                    checks, {"topic": a.topic, "angle": a.angle, "sources": [s.url for s in sources]}, b.model_dump())
             res.brief = b
@@ -109,11 +112,28 @@ def pipeline(a: Assignment, h: Harness, llm: LLM, *, sources: list[Source] | Non
         for cid in sorted((unsupported & used) - flagged):
             e.flags.append(Flag(severity="high", type="Claim with no source", where="article", claim_id=cid,
                                 text=f"The quote for claim {cid} was not found in its source page. Added by the source guardrail."))
+        known = {c.id for c in res.brief.claims}
+        for cid in sorted(used - known):
+            e.flags.append(Flag(severity="high", type="Fact not in the brief", where="article", claim_id=cid,
+                                text=f"The article cites claim {cid}, which the researcher never found. Added by the brief guardrail."))
+        if not e.article.intro.claim_ids:
+            e.flags.append(Flag(severity="high", type="Intro has no source", where="intro",
+                                text="The intro cites no claim from the brief. Added by the source guardrail."))
+        for i, p in enumerate(e.article.body, start=1):
+            if not p.claim_ids and G.has_fact(p.text):
+                e.flags.append(Flag(severity="medium", type="Paragraph has no source", where=f"paragraph {i}",
+                                    text="This paragraph states facts but cites no claim. Added by the source guardrail."))
+        for c in checks:
+            if c["status"] == "fail" and c["name"] == "Layout and word limits":
+                e.flags.append(Flag(severity="medium", type="Layout", where="article", text=c["detail"]))
         n_high = sum(1 for f in e.flags if f.severity == "high")
         record("editor", u, h.files_for("editor"), f"{len(e.edits_made)} edits, {len(e.flags)} flags ({n_high} high).",
                checks, {"draft_headline": res.draft.headline}, e.model_dump())
         res.edited = e
     except Exception as exc:
+        usage = getattr(exc, "usage", None)  # tokens spent by a failed model call still count
+        if usage is not None:
+            res.cost_usd += usage.cost_usd
         res.error = f"{type(exc).__name__}: {exc}"
     res.seconds = round(time.time() - t_start, 2)
     return res

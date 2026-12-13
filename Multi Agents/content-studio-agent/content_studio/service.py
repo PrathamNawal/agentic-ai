@@ -9,7 +9,9 @@ from __future__ import annotations
 from datetime import datetime, timedelta, timezone
 
 from . import evals, github, harness as H, improve, store, tracing
-from .config import DOMAINS, get_settings
+from sqlalchemy import update
+
+from .config import DOMAINS, MAX_COST_PER_RUN_USD, get_settings
 from .llm import agent_llm
 from .orchestrator import pipeline
 from .schemas import Assignment, Draft, EditedArticle, ResearchBrief, RunState as S, Source
@@ -60,13 +62,23 @@ def process(run_id: str) -> dict:
             start, notes = (run.rework or {}).get("agent", "writer"), (run.rework or {}).get("note", "")
         else:
             raise TransitionError(f"Run {run_id} is '{state.value}'; only assigned or reworking runs can be processed.")
+        if (run.cost_usd or 0) >= MAX_COST_PER_RUN_USD:
+            raise TransitionError(f"This story has already cost ${run.cost_usd:.2f}, the limit is ${MAX_COST_PER_RUN_USD:.2f}. Approve it or kill it.")
+        target = {"researcher": S.RESEARCHING, "writer": S.DRAFTING, "editor": S.EDITING}[start]
+        check(run.state, target)
+        # Claim the run: if two callers race (app button and API task), only one moves it out of its state.
+        claimed = db.execute(update(store.RunRow).where(store.RunRow.id == run_id, store.RunRow.state == state.value)
+                             .values(state=target.value)).rowcount
+        db.commit()
+        if claimed != 1:
+            raise TransitionError("Another request is already working on this story.")
+        db.refresh(run)
 
         h = H.load(db)
         a = Assignment(topic=run.topic, angle=run.angle, domain=run.domain, source_urls=run.source_urls or [])
         sources = [Source.model_validate(s) for s in run.sources] if (run.sources and start != "researcher") else None
         brief = ResearchBrief.model_validate(run.brief) if (run.brief and start != "researcher") else None
         draft = Draft.model_validate(run.draft) if (run.draft and start == "editor") else None
-        run.state = check(run.state, {"researcher": S.RESEARCHING, "writer": S.DRAFTING, "editor": S.EDITING}[start]).value
         run.harness_version = h.version
         db.commit()
 
@@ -189,6 +201,23 @@ def kill(run_id: str, reason: str) -> dict:
         return _run_dict(run, db)
 
 
+def retry(run_id: str, run_now: bool = True) -> dict:
+    """Run a failed story again from the step it was on. Does not count as a rework."""
+    with store.session() as db:
+        run = db.get(store.RunRow, run_id)
+        if run is None:
+            raise NotFound(run_id)
+        if run.state != S.FAILED.value:
+            raise TransitionError(f"Only a failed story can be retried; this one is '{run.state}'.")
+        agent = (run.rework or {}).get("agent") if run.rework else None
+        if not agent or not run.brief:
+            agent = "researcher" if not run.brief else ("writer" if not run.draft else "editor")
+        run.rework = {"agent": agent, "note": (run.rework or {}).get("note", "")}
+        run.state = check(run.state, S.REWORKING).value
+        db.commit()
+    return process(run_id) if run_now else get_run(run_id)
+
+
 def _awaiting(db, run_id: str):
     run = db.get(store.RunRow, run_id)
     if run is None:
@@ -230,7 +259,7 @@ def _run_dict(r, db) -> dict:
 
 def _add_failure(db, kind: str, *, title: str, domain: str, agent: str, evidence: str, run_id: str = "", story_id: str = "") -> None:
     if story_id:
-        open_dupe = db.scalars(store.select(store.FailureRow).where(store.FailureRow.story_id == story_id, store.FailureRow.status.in_(["new", "ready"]))).first()
+        open_dupe = db.scalars(store.select(store.FailureRow).where(store.FailureRow.story_id == story_id, store.FailureRow.status.in_(["new", "running", "ready"]))).first()
         if open_dupe:
             open_dupe.evidence = evidence
             return
@@ -273,7 +302,22 @@ def run_improvement(failure_id: str) -> dict:
             run = db.get(store.RunRow, f.run_id)
             if not run or not run.sources:
                 raise TransitionError("This failure's story has no saved sources to re-run.")
-    pid = improve.run_round(failure_id)
+        busy = db.scalars(store.select(store.FailureRow).where(store.FailureRow.status == "running")).first()
+        if busy:
+            raise TransitionError("An improvement round is already running. Wait for it to finish.")
+        prev = f.status
+        claimed = db.execute(update(store.FailureRow).where(store.FailureRow.id == failure_id, store.FailureRow.status == prev)
+                             .values(status="running")).rowcount
+        db.commit()
+        if claimed != 1:
+            raise TransitionError("Another request already started a round for this failure.")
+    try:
+        pid = improve.run_round(failure_id)
+    except Exception:
+        with store.session() as db:
+            db.get(store.FailureRow, failure_id).status = prev
+            db.commit()
+        raise
     return get_proposal(pid)
 
 
@@ -282,7 +326,12 @@ def get_proposal(proposal_id: str) -> dict:
         p = db.get(store.ProposalRow, proposal_id)
         if p is None:
             raise NotFound(proposal_id)
-        return {c.name: getattr(p, c.name) for c in p.__table__.columns} | {"created_at": _aware(p.created_at).isoformat()}
+        d = {c.name: getattr(p, c.name) for c in p.__table__.columns} | {"created_at": _aware(p.created_at).isoformat()}
+        if not p.owner_pick:  # stay blind until the owner has picked
+            d["b_is_proposed"] = None
+            d["improver_pick"] = ""
+            d["improver_why"] = ""
+        return d
 
 
 def record_pick(proposal_id: str, pick: str) -> dict:
@@ -292,6 +341,10 @@ def record_pick(proposal_id: str, pick: str) -> dict:
         p = db.get(store.ProposalRow, proposal_id)
         if p is None:
             raise NotFound(proposal_id)
+        if p.status != "ready":
+            raise TransitionError(f"This proposal is '{p.status}'.")
+        if p.owner_pick:
+            raise TransitionError("You already picked. The pick is blind, so it can't be changed.")
         p.owner_pick = pick
         db.commit()
     return get_proposal(proposal_id)
@@ -307,16 +360,20 @@ def adopt_proposal(proposal_id: str) -> dict:
         proposed_letter = "B" if p.b_is_proposed else "A"
         if p.owner_pick != proposed_letter:
             raise TransitionError("Pick the better output first. You can only adopt a change whose output you picked.")
-        if any(m["worse"] for m in p.metrics if m["name"].startswith("Hold-out")):
-            raise TransitionError("The hold-out got worse with this change. Reject it.")
+        if any(m["worse"] for m in p.metrics):
+            raise TransitionError("A score got worse with this change. Reject it.")
+        if not any(m["better"] for m in p.metrics if m["name"].startswith("Test set")):
+            raise TransitionError("The change did not improve the test set. Reject it, or add the failing story to the test set first.")
+        if H.load(db).version != p.base_version:
+            raise TransitionError("The harness changed after this round ran, so its edits could undo that change. Reject it and run a new round.")
         f = db.get(store.FailureRow, p.failure_id)
         edits = p.composition["edits"]
-        H.save_files(edits, source="improve", note=f"Proposal {p.id}: {p.composition['root_cause'][:200]}", db=db)
-        if p.composition.get("lesson"):
-            db.add(store.LessonRow(id=store.new_id("l"), domain=f.domain, text=p.composition["lesson"][:500], source=f.title))
         p.status = "adopted"
         f.status = "adopted"
-        db.commit()
+        if p.composition.get("lesson"):
+            db.add(store.LessonRow(id=store.new_id("l"), domain=f.domain, text=p.composition["lesson"][:500], source=f.title))
+        # One commit: the harness edits, the lesson and both statuses land together.
+        H.save_files(edits, source="improve", note=f"Proposal {p.id}: {p.composition['root_cause'][:200]}", db=db)
         if github.enabled():
             try:
                 p.pr_url = github.open_pull_request(
@@ -423,7 +480,7 @@ def overview(days: int = 7) -> dict:
         closed = [r for r in runs if r.state in (S.APPROVED.value, S.KILLED.value) or r.rework_count > 0]
         reviews = [r.decision.get("review_seconds") for r in decided if r.decision.get("review_seconds")]
         made = [r for r in runs if r.edited]
-        open_failures = db.scalars(store.select(store.FailureRow).where(store.FailureRow.status.in_(["new", "ready"]))).all()
+        open_failures = db.scalars(store.select(store.FailureRow).where(store.FailureRow.status.in_(["new", "running", "ready"]))).all()
         adopted = db.scalars(store.select(store.ProposalRow).where(store.ProposalRow.status == "adopted").order_by(store.ProposalRow.created_at.desc())).all()
         return {
             "stories": len(runs), "decided": len(decided),

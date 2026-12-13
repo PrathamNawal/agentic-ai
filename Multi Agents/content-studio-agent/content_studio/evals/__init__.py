@@ -88,6 +88,11 @@ def summarize(results: list[dict]) -> dict:
             "cost_usd": round(sum(r["cost_usd"] for r in results), 4)}
 
 
-def run_all(h: Harness, llm: LLM, split: str | None = None) -> tuple[list[dict], dict]:
-    results = [run_story(s, h, llm) for s in load_stories(split)]
+def run_all(h: Harness, llm: LLM, split: str | None = None, on_story=None) -> tuple[list[dict], dict]:
+    """Run every saved story. `on_story(cost)` is called after each one, so a caller can stop on its budget."""
+    results = []
+    for s in load_stories(split):
+        results.append(run_story(s, h, llm))
+        if on_story:
+            on_story(results[-1]["cost_usd"])
     return results, summarize(results)

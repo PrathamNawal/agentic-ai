@@ -21,7 +21,7 @@ import json
 import random
 
 from . import evals, harness as H, mock, store
-from .config import MAX_COST_PER_ROUND_USD
+from .config import MAX_COST_PER_ROUND_USD, MAX_IMPROVER_CALLS
 from .harness import Harness, InvalidEdit
 from .llm import LLM, LLMError, improver_llm, agent_llm
 from .orchestrator import PipelineResult, article_text, pipeline
@@ -78,6 +78,8 @@ def _valid_edits(edits) -> list[dict]:
     out = []
     for e in edits:
         d = e.model_dump() if hasattr(e, "model_dump") else dict(e)
+        if d["path"] in H.IMPROVER_LOCKED:
+            raise InvalidEdit(f"'{d['path']}' can only be changed by the owner, not by the improver.")
         H.validate_edit(d["path"], d["content"])
         out.append(d)
     if not out:
@@ -105,7 +107,25 @@ def run_round(failure_id: str, llm: LLM | None = None, improver: LLM | None = No
             if cost > MAX_COST_PER_ROUND_USD:
                 raise RoundBudgetExceeded(f"Round cost ${cost:.2f}, over the ${MAX_COST_PER_ROUND_USD:.2f} limit.")
 
+        def call(*args, **kwargs):
+            nonlocal sessions
+            if sessions >= MAX_IMPROVER_CALLS:
+                raise RoundBudgetExceeded(f"The round reached its limit of {MAX_IMPROVER_CALLS} improver calls.")
+            sessions += 1
+            try:
+                out, u = improver.structured(*args, **kwargs)
+            except LLMError as exc:
+                if exc.usage is not None:
+                    spend(exc.usage.cost_usd)
+                raise
+            spend(u.cost_usd)
+            return out, u
+
+        runs = 0
+
         def run(h: Harness) -> PipelineResult:
+            nonlocal runs
+            runs += 1
             r = pipeline(a, h, llm, sources=sources, date_str=evals.EVAL_DATE)
             spend(r.cost_usd)
             return r
@@ -121,7 +141,7 @@ def run_round(failure_id: str, llm: LLM | None = None, improver: LLM | None = No
                 evidence += extra
 
         # 2. Propose: one general, one story-type candidate. One retry each, then inherit the current harness.
-        allowed = ", ".join(H.EDITABLE_PATHS)
+        allowed = ", ".join(p for p in H.EDITABLE_PATHS if p not in H.IMPROVER_LOCKED) + ", <agent>/skills/<name>/SKILL.md"
         candidates: list[dict] = []
         for kind in ("general", "domain"):
             ask = (f"Failure ({f.kind}) on a {a.domain} story: {evidence}\n\nStory: {a.topic}\n\n"
@@ -132,10 +152,8 @@ def run_round(failure_id: str, llm: LLM | None = None, improver: LLM | None = No
             cand, h_c, err = None, None, ""
             for _ in range(2):
                 try:
-                    c, u = improver.structured(f"improver-{kind}", IMPROVER_SYSTEM, ask + (f"\n\nYour last edit was invalid: {err}" if err else ""),
-                                               Candidate, mock=lambda k=kind: mock.propose(k, evidence, base, a.domain))
-                    sessions += 1
-                    spend(u.cost_usd)
+                    c, u = call(f"improver-{kind}", IMPROVER_SYSTEM, ask + (f"\n\nYour last edit was invalid: {err}" if err else ""),
+                                Candidate, mock=lambda k=kind: mock.propose(k, evidence, base, a.domain))
                     h_c = base.with_edits(_valid_edits(c.edits))
                     cand = c
                     break
@@ -159,10 +177,8 @@ def run_round(failure_id: str, llm: LLM | None = None, improver: LLM | None = No
         usable = [c for c in candidates if not c["fell_back"]]
         for _ in range(2):
             try:
-                c, u = improver.structured("improver-compose", IMPROVER_SYSTEM, ask + (f"\n\nYour last edit was invalid: {err}" if err else ""),
-                                           Composition, mock=lambda: mock.compose([Candidate(kind=x["kind"], rationale=x["rationale"], edits=x["edits"]) for x in usable], a.domain, evidence))
-                sessions += 1
-                spend(u.cost_usd)
+                c, u = call("improver-compose", IMPROVER_SYSTEM, ask + (f"\n\nYour last edit was invalid: {err}" if err else ""),
+                            Composition, mock=lambda: mock.compose([Candidate(kind=x["kind"], rationale=x["rationale"], edits=x["edits"]) for x in usable], a.domain, evidence))
                 h_final = base.with_edits(_valid_edits(c.edits))
                 comp = c
                 break
@@ -184,16 +200,14 @@ def run_round(failure_id: str, llm: LLM | None = None, improver: LLM | None = No
         # Blind comparison: the improver sees the two outputs in random order.
         flip = random.random() < 0.5
         first, second = (out_b, out_a) if flip else (out_a, out_b)
-        ch, u = improver.structured("improver-select", IMPROVER_SYSTEM,
+        ch, u = call("improver-select", IMPROVER_SYSTEM,
                                     f"Two versions of the same article. Which is better for a careful city editor: accurate, sourced, inside the limits, with every risk flagged?\n\nA:\n{first}\n\nB:\n{second}\n\nReturn JSON.",
                                     Choice, mock=lambda: mock.choose(first, second))
-        spend(u.cost_usd)
         improver_picked_proposed = (ch.choice == "A") == flip
 
         # Regression check on the eval set: current harness (cached per version) vs the proposal.
-        cur_sum = cached_eval_summary(base, llm, db)
-        new_results, new_sum = evals.run_all(h_final, llm)
-        spend(new_sum["cost_usd"])
+        cur_sum = cached_eval_summary(base, llm, db, on_story=spend)
+        new_results, new_sum = evals.run_all(h_final, llm, on_story=spend)
         metrics = [
             {"name": "Test set: stories passing", "before": f"{cur_sum['test']['passed']}/{cur_sum['test']['n']}", "after": f"{new_sum['test']['passed']}/{new_sum['test']['n']}",
              "better": new_sum['test']['passed'] > cur_sum['test']['passed'], "worse": new_sum['test']['passed'] < cur_sum['test']['passed']},
@@ -216,7 +230,7 @@ def run_round(failure_id: str, llm: LLM | None = None, improver: LLM | None = No
             output_a=out_b if show_flip else out_a, output_b=out_a if show_flip else out_b, b_is_proposed=not show_flip,
             improver_pick=("B" if not show_flip else "A") if improver_picked_proposed else ("A" if not show_flip else "B"),
             improver_why=ch.why, metrics=metrics,
-            ledger={"runs": "4 of 4", "sessions": f"{sessions} of 3", "cost_usd": round(cost, 4), "eval_cost_usd": new_sum["cost_usd"]},
+            ledger={"runs": f"{runs} of 4", "sessions": f"{sessions} of {MAX_IMPROVER_CALLS}", "cost_usd": round(cost, 4), "eval_cost_usd": new_sum["cost_usd"]},
             status="ready",
         )
         db.add(p)
@@ -231,12 +245,12 @@ def _pct(x: float) -> str:
     return f"{round(x * 100)}%"
 
 
-def cached_eval_summary(h: Harness, llm: LLM, db) -> dict:
+def cached_eval_summary(h: Harness, llm: LLM, db, on_story=None) -> dict:
     row = db.scalars(store.select(store.EvalRunRow).where(store.EvalRunRow.harness_version == h.version, store.EvalRunRow.mock.is_(llm.model == "mock"))
                      .order_by(store.EvalRunRow.created_at.desc())).first()
     if row:
         return row.summary
-    results, summary = evals.run_all(h, llm)
+    results, summary = evals.run_all(h, llm, on_story=on_story)
     db.add(store.EvalRunRow(id=store.new_id("ev"), harness_version=h.version, results=results, summary=summary, mock=llm.model == "mock"))
     db.commit()
     return summary

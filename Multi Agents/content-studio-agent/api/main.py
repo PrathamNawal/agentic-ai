@@ -12,11 +12,13 @@ from __future__ import annotations
 
 import contextlib
 import hmac
+import os
 import sys
 from pathlib import Path
 
 from fastapi import BackgroundTasks, Depends, FastAPI, HTTPException, Request
 from fastapi.responses import JSONResponse
+from starlette.middleware.trustedhost import TrustedHostMiddleware
 from pydantic import BaseModel, Field
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
@@ -33,7 +35,7 @@ def _token_ok(header: str | None) -> bool:
     token = get_settings().api_token
     if not token:
         return True
-    return bool(header) and hmac.compare_digest(header, f"Bearer {token}")
+    return bool(header) and hmac.compare_digest(header.encode(), f"Bearer {token}".encode())
 
 
 def require_token(request: Request) -> None:
@@ -49,6 +51,12 @@ async def lifespan(_app: FastAPI):
 
 app = FastAPI(title="Content Studio API", version="1.0", lifespan=lifespan,
               description="Assign Bangalore stories to the researcher, writer and editor agents, and decide on the results.")
+
+
+# Only local host names by default, so a web page can't reach this API through DNS rebinding.
+# Set CONTENT_STUDIO_ALLOWED_HOSTS (comma-separated) when you host it elsewhere, and set a token.
+_hosts = [h.strip() for h in (os.environ.get("CONTENT_STUDIO_ALLOWED_HOSTS") or "localhost,127.0.0.1").split(",") if h.strip()]
+app.add_middleware(TrustedHostMiddleware, allowed_hosts=_hosts)
 
 
 @app.exception_handler(service.NotFound)
@@ -146,6 +154,13 @@ def approve(run_id: str, body: NoteIn):
 @app.post("/api/runs/{run_id}/rework", dependencies=auth, status_code=202)
 def rework(run_id: str, body: ReworkIn, tasks: BackgroundTasks):
     r = service.rework(run_id, body.agent, body.note, run_now=False)
+    tasks.add_task(service.process, run_id)
+    return r
+
+
+@app.post("/api/runs/{run_id}/retry", dependencies=auth, status_code=202)
+def retry(run_id: str, tasks: BackgroundTasks):
+    r = service.retry(run_id, run_now=False)
     tasks.add_task(service.process, run_id)
     return r
 
