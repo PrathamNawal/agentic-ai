@@ -178,7 +178,7 @@ uvicorn api.main:app --port 8000
 - MCP (streamable HTTP): `http://127.0.0.1:8000/mcp/`. For an MCP client that launches a command, use `python -m api.mcp_stdio`.
 - Add it to Claude Code: `claude mcp add --transport http content-studio http://127.0.0.1:8000/mcp/`
 
-Tests (28, all in demo mode):
+Tests (31, all in demo mode):
 
 ```bash
 python -m pytest -q

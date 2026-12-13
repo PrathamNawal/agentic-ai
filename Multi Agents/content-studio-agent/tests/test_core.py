@@ -275,3 +275,48 @@ def test_password_special_characters_are_encoded():
     assert u.host == "aws-0-ap-south-1.pooler.supabase.com" and u.port == 5432 and u.database == "postgres"
     assert encode_password("postgresql://u:p%40ss@h:5432/db") == "postgresql://u:p%40ss@h:5432/db"  # already encoded
     assert encode_password("sqlite:///x.db") == "sqlite:///x.db"
+
+
+def test_retired_model_switches_to_one_the_key_can_use(monkeypatch):
+    from content_studio import llm
+    from content_studio.llm import AgnoGroqLLM
+    from content_studio.schemas import Choice
+    from agno.run.base import RunStatus
+    import agno.agent
+
+    used = []
+
+    class Out:
+        def __init__(self, ok):
+            self.status = RunStatus.completed if ok else RunStatus.error
+            self.content = '{"choice": "A", "why": "ok"}' if ok else '{"error":{"message":"The model does not exist","code":"model_not_found"}}'
+            self.metrics = None
+
+    class FakeAgent:
+        def __init__(self, model, **kw):
+            self.model_id = model.id
+            used.append(model.id)
+
+        def run(self, prompt):
+            return Out(self.model_id != "llama-3.3-70b-versatile")
+
+    monkeypatch.setattr(agno.agent, "Agent", FakeAgent)
+    monkeypatch.setattr(llm, "list_models", lambda key: ["whisper-large-v3", "llama-3.3-70b-versatile", "llama-3.1-8b-instant", "openai/gpt-oss-120b"])
+    llm._resolved.clear()
+    m = AgnoGroqLLM("llama-3.3-70b-versatile", "gsk_x", retries=0)
+    out, usage = m.structured("x", "s", "p", Choice)
+    assert out.choice == "A" and usage.model == "openai/gpt-oss-120b"
+    assert used == ["llama-3.3-70b-versatile", "openai/gpt-oss-120b"]
+    # The next call goes straight to the model that works.
+    used.clear()
+    AgnoGroqLLM("llama-3.3-70b-versatile", "gsk_x", retries=0).structured("x", "s", "p", Choice)
+    assert used == ["openai/gpt-oss-120b"]
+    llm._resolved.clear()
+
+
+def test_pick_model_skips_audio_and_guard_models():
+    from content_studio.llm import pick_model
+
+    assert pick_model(["whisper-large-v3", "meta-llama/llama-guard-4-12b", "llama-3.1-8b-instant"]) == "llama-3.1-8b-instant"
+    assert pick_model(["a-new-model", "whisper-large-v3"]) == "a-new-model"
+    assert pick_model(["whisper-large-v3"]) is None

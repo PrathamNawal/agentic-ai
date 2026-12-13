@@ -146,6 +146,7 @@ Made during the build, so that you only had to decide the big things. Change any
 | Assumption | Why | Where to change it |
 |---|---|---|
 | Agents use `llama-3.3-70b-versatile`; the improver uses `openai/gpt-oss-120b` | Good structured output on Groq at low cost | `AGENT_MODEL`, `IMPROVER_MODEL` secrets |
+| If Groq retires a model, or the key can't use it, the app asks Groq which models the key can use and switches to the best chat model (gpt-oss-120b, llama-3.3-70b, llama-4, qwen3, in that order), remembering the choice until the app restarts | Groq changes its model list often, and a story shouldn't fail for it | `MODEL_PREFERENCE` in `content_studio/llm.py`; pin a model with `AGENT_MODEL` |
 | Groq prices in the code are estimates | Used only for the cost budget and dashboards | `PRICES` in `content_studio/config.py` |
 | Budget: $0.50 per pipeline pass, $1.50 per story across reworks, $3 per improvement round; at most 6 pages, 20 claims. A model missing from the price table is charged at $1 / $3 per million tokens, so the budgets still hold | Keeps a runaway run cheap | `content_studio/config.py` |
 | Web search is DuckDuckGo (no key), region India; social media pages are skipped | Free and keyless for v1. Editor-supplied links are fetched first | `content_studio/tools.py` |

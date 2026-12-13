@@ -65,6 +65,31 @@ def _parse(content, schema: type[T]) -> T:
     return schema.model_validate(json.loads(text[start:end + 1]))
 
 
+# Groq retires models now and then. When the configured one is gone, ask Groq what
+# this key can use and pick the best chat model, in this order of preference.
+MODEL_PREFERENCE = ["openai/gpt-oss-120b", "llama-3.3-70b-versatile", "meta-llama/llama-4-maverick-17b-128e-instruct",
+                    "qwen/qwen3-32b", "meta-llama/llama-4-scout-17b-16e-instruct", "openai/gpt-oss-20b", "llama-3.1-8b-instant"]
+NOT_CHAT = ("whisper", "guard", "tts", "orpheus", "playai", "embed", "safeguard")
+_resolved: dict[tuple[str, str], str] = {}  # (key fingerprint, configured model) -> model that works
+
+
+def list_models(api_key: str) -> list[str]:
+    """Model ids this Groq key can use."""
+    import httpx
+
+    r = httpx.get("https://api.groq.com/openai/v1/models", headers={"Authorization": f"Bearer {api_key}"}, timeout=15)
+    r.raise_for_status()
+    return [m["id"] for m in r.json().get("data", []) if m.get("active", True)]
+
+
+def pick_model(available: list[str], avoid: str = "") -> str | None:
+    chat = [m for m in available if m != avoid and not any(x in m.lower() for x in NOT_CHAT)]
+    for m in MODEL_PREFERENCE:
+        if m in chat:
+            return m
+    return chat[0] if chat else None
+
+
 class AgnoGroqLLM(LLM):
     """Calls Groq through an Agno agent with a JSON output schema."""
 
@@ -73,16 +98,24 @@ class AgnoGroqLLM(LLM):
         self.api_key = api_key
         self.retries = retries
 
+    def _fingerprint(self) -> str:
+        import hashlib
+
+        return hashlib.sha256(self.api_key.encode()).hexdigest()[:12]
+
     def structured(self, role, system, prompt, schema, mock=None):
         from agno.agent import Agent
         from agno.models.groq import Groq
-
         from agno.run.base import RunStatus
 
+        configured = self.model
+        self.model = _resolved.get((self._fingerprint(), configured), configured)
+        switched = False
         last_err: Exception | None = None
         spent = Usage(model=self.model)
         t0 = time.time()
-        for attempt in range(self.retries + 1):
+        attempt = 0
+        while attempt <= self.retries:
             agent = Agent(
                 name=role,
                 model=Groq(id=self.model, api_key=self.api_key, temperature=0.2),
@@ -99,9 +132,18 @@ class AgnoGroqLLM(LLM):
                 # Agno does not raise on a provider error: it returns status=error with the error text as content.
                 if getattr(out, "status", None) == RunStatus.error:
                     msg = str(out.content)[:500]
+                    if "model_not_found" in msg and not switched:
+                        # The model was retired or this key can't use it: switch to one it can. This costs no retry.
+                        better = pick_model(list_models(self.api_key), avoid=self.model)
+                        if not better:
+                            raise LLMError(f"{role}: Groq lists no usable chat model for this key.", spent)
+                        _resolved[(self._fingerprint(), configured)] = better
+                        self.model, spent.model, switched = better, better, True
+                        continue
                     if attempt < self.retries and ("rate_limit" in msg or "429" in msg or "503" in msg):
                         time.sleep(5 * (attempt + 1))
                         last_err = LLMError(msg)
+                        attempt += 1
                         continue
                     raise LLMError(f"{role}: the model call failed: {msg}", spent)
                 obj = _parse(out.content, schema)
@@ -113,6 +155,7 @@ class AgnoGroqLLM(LLM):
                 if exc.usage is not None:
                     raise
                 last_err = exc
+            attempt += 1
         spent.seconds = time.time() - t0
         raise LLMError(f"{role}: no valid answer after {self.retries + 1} attempts: {last_err}", spent)
 
