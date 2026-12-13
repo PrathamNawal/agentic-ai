@@ -1,0 +1,84 @@
+"""Settings, read from environment variables or Streamlit secrets.
+
+Nothing here is secret by default. Keys are read at call time so the app can
+start without them and run in mock mode.
+"""
+
+from __future__ import annotations
+
+import os
+from dataclasses import dataclass
+from pathlib import Path
+
+PACKAGE_DIR = Path(__file__).resolve().parent
+PROJECT_DIR = PACKAGE_DIR.parent
+HARNESS_DIR = PROJECT_DIR / "harness"
+
+DOMAINS = ["civic", "transport", "weather", "crime", "events"]
+AGENTS = ["researcher", "writer", "editor"]
+
+# Groq prices in USD per million tokens (input, output). Estimates used only
+# for the cost figures shown in the app. Check Groq's pricing page and update.
+PRICES = {
+    "llama-3.3-70b-versatile": (0.59, 0.79),
+    "openai/gpt-oss-120b": (0.15, 0.75),
+    "mock": (0.0, 0.0),
+}
+
+# Per-story limits enforced by the guardrails.
+MAX_PAGES = 6
+MAX_CLAIMS = 20
+MAX_STEPS = 12
+MAX_COST_PER_STORY_USD = 0.50
+MAX_COST_PER_ROUND_USD = 3.00
+
+
+def _secret(name: str) -> str | None:
+    value = os.environ.get(name)
+    if value:
+        return value
+    try:  # Streamlit Community Cloud keeps secrets in st.secrets
+        import streamlit as st
+
+        if name in st.secrets:
+            return str(st.secrets[name])
+    except Exception:
+        pass
+    return None
+
+
+@dataclass(frozen=True)
+class Settings:
+    groq_api_key: str | None
+    agent_model: str
+    improver_model: str
+    database_url: str
+    mock: bool
+    opik_api_key: str | None
+    opik_workspace: str | None
+    opik_project: str
+    api_token: str | None
+    app_password: str | None
+    github_token: str | None
+    github_repo: str | None
+    github_base_branch: str
+
+
+def get_settings() -> Settings:
+    groq = _secret("GROQ_API_KEY")
+    mock_flag = (_secret("CONTENT_STUDIO_MOCK") or "").lower() in ("1", "true", "yes")
+    return Settings(
+        groq_api_key=groq,
+        agent_model=_secret("AGENT_MODEL") or "llama-3.3-70b-versatile",
+        improver_model=_secret("IMPROVER_MODEL") or "openai/gpt-oss-120b",
+        database_url=_secret("DATABASE_URL") or f"sqlite:///{PROJECT_DIR / 'content_studio.db'}",
+        mock=mock_flag or not groq,
+        opik_api_key=_secret("OPIK_API_KEY"),
+        opik_workspace=_secret("OPIK_WORKSPACE"),
+        opik_project=_secret("OPIK_PROJECT_NAME") or "content-studio",
+        api_token=_secret("CONTENT_STUDIO_API_TOKEN"),
+        app_password=_secret("APP_PASSWORD"),
+        github_token=_secret("GITHUB_TOKEN"),
+        github_repo=_secret("GITHUB_REPO"),
+        github_base_branch=_secret("GITHUB_BASE_BRANCH") or "main",
+    )

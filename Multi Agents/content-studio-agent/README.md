@@ -92,14 +92,16 @@ Human (owner) ──► Control room ┘         ▲
                                          └── Foundation layer: traces, evals, cost, guardrails, harness, feedback
 ```
 
-### Interfaces by version
+### Interfaces
 
-| | v1 | v2 |
+| Interface | Built as | For |
 |---|---|---|
-| **Desk** | MCP server, used from Claude, Claude Code or Gemini CLI | Tab in a web app, with the magazine preview |
-| **Control room** | Opik's own screens | Tab in the same web app |
+| **Web app** | Streamlit, hosted on Streamlit Community Cloud | Desk page for the editor; Control room page for the owner, with Overview, Improve, Harness, Lessons, Run trace and Evals tabs |
+| **MCP server** | FastAPI app with the MCP server mounted at `/mcp` | The Desk from Claude, Claude Code or any MCP client |
+| **REST API** | The same FastAPI app, under `/api` | Scripts and other tools |
+| **Opik** | Opik's own screens | Deep traces, and the editor's decisions as feedback scores |
 
-The pipeline is built once as a core, and each interface is a thin layer on top of it.
+The pipeline is built once as a core API (`content_studio/service.py`), and each interface is a thin layer on top of it. Rules such as "acknowledge every high flag before approving" are enforced in the core, so no interface can skip them.
 
 ### Improvement loop
 
@@ -116,7 +118,7 @@ Save a lesson ◄── Adopt (pull request) ◄── Check test set and hold-o
 - Change one thing per round, and compare on the same fixed test set.
 - Keep a hold-out of stories that are never used to write edits.
 - With 5–20 stories, trust only clear gaps.
-- v1 runs the loop as a command with pull requests as the review screen. The Improve, Harness and Lessons tabs come in v2.
+- The loop runs from the Control room's Improve tab. An adopted change goes live in the app at once, and, when a GitHub token is set, also opens a draft pull request against the harness files.
 
 ---
 
@@ -125,10 +127,10 @@ Save a lesson ◄── Adopt (pull request) ◄── Check test set and hold-o
 - **Fact-checking is merged into the Researcher** for v1, so every claim carries its source from the start.
 - **Legal and sensitivity flagging sits with the Editor agent**, not a separate agent.
 - **The human holds both editorial chairs:** assignment and final approval.
-- **Core first, interfaces on top:** an MCP server for the Desk and Opik's screens for the Control room in v1, then one web app in v2.
+- **Core first, interfaces on top:** one core API with three thin layers: the Streamlit web app, the MCP server and the REST API.
 - **Evals, tracing and cost tracking are in v1**, not added later.
-- **The harness lives in a git repo, and the improvement loop follows Harness².** The improver proposes, you merge.
-- **Opik is the proposed observability stack**, pending verification of what it covers.
+- **The harness lives in a git repo, and the improvement loop follows Harness².** The improver proposes, you adopt.
+- **Stack:** Agno agents on Groq models, Supabase Postgres, Opik tracing, Streamlit Community Cloud, FastAPI + MCP. Agno may be swapped for LangGraph later; only `content_studio/llm.py` and `agents.py` know about it.
 
 ---
 
@@ -136,17 +138,98 @@ Save a lesson ◄── Adopt (pull request) ◄── Check test set and hold-o
 
 The phase-by-phase plan (Define → Design → Build → Evaluate → Operate → Expand) is in [PROJECT_PLAN.md](PROJECT_PLAN.md).
 
-- [ ] Finalise the fixed article layout and its word limits
-- [ ] Define each agent's prompt, inputs and outputs
-- [ ] Define the run store record and run states
-- [ ] Build the core pipeline, orchestrator and Desk MCP server
-- [ ] Set up Opik; build the golden test set and eval checks
-- [ ] Harness repo and the improvement loop, with lessons per story type
-- [ ] v2: web app with Desk and Control room tabs, including the Improve, Harness and Lessons tabs
+- [x] Fixed article layout and word limits (`harness/shared/limits.json`)
+- [x] Each agent's prompt, inputs and outputs (`harness/`, `content_studio/schemas.py`)
+- [x] Run store record and run states
+- [x] Core pipeline, orchestrator, guardrails and budgets
+- [x] Web app with the Desk and the Control room (all six tabs)
+- [x] MCP server and REST API
+- [x] Opik tracing and decision feedback; starter evals (5 test stories, 2 hold-out)
+- [x] Harness files and the improvement loop, with lessons per story type
+- [ ] Deploy to Streamlit Community Cloud with Groq, Supabase and Opik keys (your step: see below)
+- [ ] Check the starter eval stories against real Bangalore sources, then grow the set
+- [ ] Two weeks of real use and at least two improvement rounds
 - [ ] **Magazine skill:** turn an approved article into a digital magazine page (blocked until the reference design is accessible)
 - [ ] Later: a separate City Editor agent to pitch stories
 
 ---
+
+## Run it
+
+Python 3.12. From this folder:
+
+```bash
+pip install -r requirements.txt
+```
+
+```bash
+streamlit run streamlit_app.py
+```
+
+With no `GROQ_API_KEY` the app runs in **demo mode**: offline stand-in agents work on sample sources, so every flow, including the improvement loop, can be tried for free. Data goes to a local SQLite file. All settings are listed in [.env.example](.env.example).
+
+The REST API and MCP server:
+
+```bash
+uvicorn api.main:app --port 8000
+```
+
+- REST docs: `http://127.0.0.1:8000/docs`
+- MCP (streamable HTTP): `http://127.0.0.1:8000/mcp/`. For an MCP client that launches a command, use `python -m api.mcp_stdio`.
+- Add it to Claude Code: `claude mcp add --transport http content-studio http://127.0.0.1:8000/mcp/`
+
+Tests (17, all in demo mode):
+
+```bash
+python -m pytest -q
+```
+
+## Deploy the web app (Streamlit Community Cloud)
+
+1. **Supabase.** Create a project. In *Connect*, copy the **Session pooler** connection string (the direct connection is IPv6 by default, which Streamlit Cloud may not reach). The app creates its tables, with row level security on, the first time it starts; `supabase/schema.sql` is there if you'd rather create them by hand.
+2. **Opik.** Copy your API key and workspace name from comet.com/opik.
+3. **Groq.** Create an API key at console.groq.com.
+4. **Streamlit.** At share.streamlit.io choose *Create app → Deploy a public app from GitHub*:
+   - Repository `prathamnawal/agentic-ai`, branch `main` (after this work is merged)
+   - Main file path `Multi Agents/content-studio-agent/streamlit_app.py`
+   - Advanced settings: Python 3.12, and paste the secrets below
+5. Deploy. The URL looks like `https://<name>.streamlit.app`.
+
+```toml
+GROQ_API_KEY = "..."
+DATABASE_URL = "postgresql://postgres.<ref>:<password>@aws-0-<region>.pooler.supabase.com:5432/postgres"
+OPIK_API_KEY = "..."
+OPIK_WORKSPACE = "..."
+OPIK_PROJECT_NAME = "content-studio"
+APP_PASSWORD = "..."
+# Optional: a draft PR for every adopted harness change
+GITHUB_TOKEN = "..."
+GITHUB_REPO = "prathamnawal/agentic-ai"
+```
+
+Set `APP_PASSWORD`: a public Streamlit app can be opened by anyone with the link, and every story spends your Groq credit.
+
+## Code
+
+```
+streamlit_app.py           Web app: Desk and Control room
+api/main.py                FastAPI: REST under /api, MCP at /mcp
+api/mcp_server.py          MCP tools (thin calls into the core)
+content_studio/
+  service.py               Core API: every interface calls only this
+  orchestrator.py          Researcher → Writer → Editor, guardrails, budgets, spans
+  agents.py, llm.py        Agno agents on Groq, structured outputs; demo-mode stand-ins in mock.py
+  tools.py                 Web search (DuckDuckGo) and page fetch
+  guardrails.py            Injection check, quote-in-source, claim limit, layout, brief-only facts
+  state.py                 Run states and the approval rule
+  harness.py               Harness files: repo base + adopted edits, versioned by hash
+  improve.py               The Harness²-style improvement round
+  evals/                   Saved stories with fixed sources, scoring
+  tracing.py               Opik traces and decision feedback
+  store.py                 SQLAlchemy: SQLite locally, Supabase Postgres in production
+harness/                   The agents' prompts, guardrails, guides, checklists, limits and lessons
+tests/                     Core rules, pipeline, evals, the loop, REST, MCP and the app
+```
 
 ## Files
 

@@ -61,13 +61,15 @@ Human (assign) → Researcher → Writer → Editor → Human (go / rework / kil
 
 ### Interfaces
 
-| Interface | For | v1 | v2 |
-|---|---|---|---|
-| **Desk** | Editor: assign stories, review drafts with their sources and flags, go / rework / kill, later the magazine preview | MCP server, used from Claude, Claude Code or Gemini CLI | Tab in a web app |
-| **Control room** | Agent owner: watch runs, inspect traces, cost, latency and guardrail hits; work the improvement inbox, review proposed harness changes, edit harness files, manage lessons | Opik's screens for traces, evals and cost. The improvement loop runs as a command, with GitHub pull requests as the review screen | Tabs in the same web app: Overview, Improve, Harness, Lessons, Run trace, Evals |
+| Interface | For | v1 |
+|---|---|---|
+| **Desk** | Editor: assign stories, review drafts with their sources and flags, go / rework / kill, later the magazine preview | Desk page of the Streamlit web app, and the MCP server for Claude, Claude Code or any MCP client |
+| **Control room** | Agent owner: watch runs, inspect traces, cost, latency and guardrail hits; work the improvement inbox, review proposed harness changes, edit harness files, manage lessons | Control room page of the web app: Overview, Improve, Harness, Lessons, Run trace, Evals. Opik for deep traces |
 
-- The MCP tools for the Desk: `assign_story`, `get_run`, `list_runs`, `approve`, `rework` (with notes), `kill`.
-- `approve` only works when a run is in `awaiting_approval`, with its flags shown, so a stray "looks good" cannot publish an article with unresolved flags.
+- All interfaces call one core API, `content_studio/service.py`. The web app, the REST API and the MCP server hold no rules of their own.
+- The MCP tools: `assign_story`, `list_stories`, `get_story`, `acknowledge_flag`, `approve_story`, `rework_story`, `kill_story`, `list_failures`, `overview`.
+- `approve` only works when a run is in `awaiting_approval` and every high-severity flag has been acknowledged, so a stray "looks good" cannot publish an article with unresolved flags.
+- At most 3 reworks per story; then the editor approves or kills it.
 
 ### Foundation layer
 
@@ -112,7 +114,7 @@ One round improves one failure:
 5. **Compose.** Combine the candidates into one proposed change, shown as a file diff. An invalid edit is retried once, then dropped.
 6. **Select.** A blind comparison of the reference output and the proposed output. The improver model picks one, and so does the owner, before seeing which is which.
 7. **Check.** Score the proposal on the test set and the hold-out. It must be better on the test set and no worse on the hold-out.
-8. **Adopt.** The owner opens a pull request and merges it. Rejecting changes nothing.
+8. **Adopt.** The owner adopts the change, which goes live at once; with a GitHub token a draft pull request is also opened. Adoption needs the owner's blind pick to be the proposed output, and a hold-out that got no worse. Rejecting changes nothing.
 9. **Reflect.** After adoption, a lesson is saved for that story type. Later stories of that type read it first. The owner can retire a lesson.
 
 Budget per round: 4 story re-runs and 3 improver sessions. This follows Harness²'s budget at its smallest setting. Our estimate is about $2 and 10 minutes. Per-story improvement (running the loop on every story) is out of scope for v1 because it would multiply the cost of each article by about 5.
@@ -130,29 +132,48 @@ Rules:
 - Legal and sensitivity flagging sits with the Editor agent
 - The human holds the City Editor role and the final approval
 - Build the pipeline core first; interfaces are thin layers on top of it
-- v1 uses an MCP server for the Desk and Opik's own screens for the Control room; a web app comes in v2, when the magazine skill needs a visual review screen
+- v1 has a Streamlit web app (Desk and Control room), an MCP server and a REST API, all thin layers over one core API. The MCP server and REST API are one FastAPI app
 - Evaluation, tracing, cost tracking, the harness repo and feedback are part of v1, not added later
-- The harness is kept as files in a git repo. Every change is a pull request, and the improver model never merges
+- The harness is kept as files in a git repo. Changes made in the app (by hand, or adopted from the loop) are stored in the database on top of the repo files and take effect at once; with a GitHub token, each adopted change also opens a draft pull request. The improver model never adopts or merges
 - The improvement loop follows Harness²: propose, probe, compose, blind select, then save a lesson. It improves one failure per round
-- In v1 the improvement loop runs as a command with GitHub pull requests as the review screen. The Improve, Harness and Lessons tabs come in v2
-- Opik is the proposed observability and evals stack, pending verification
+- The improvement loop runs from the Improve tab of the Control room. The owner also sees the two outputs blind, and can adopt only if they picked the proposed one; a change that makes the hold-out worse cannot be adopted
+- Stack: **Agno** as the agent framework (LangGraph may replace it later), **Groq** for models, **Supabase** Postgres for the run store, **Opik** for tracing, **Streamlit Community Cloud** for the web app, **FastAPI** for the MCP server and REST API
+
+## Assumptions
+
+Made during the build, so that you only had to decide the big things. Change any of them by telling me.
+
+| Assumption | Why | Where to change it |
+|---|---|---|
+| Agents use `llama-3.3-70b-versatile`; the improver uses `openai/gpt-oss-120b` | Good structured output on Groq at low cost | `AGENT_MODEL`, `IMPROVER_MODEL` secrets |
+| Groq prices in the code are estimates | Used only for the cost budget and dashboards | `PRICES` in `content_studio/config.py` |
+| Budget: $0.50 per story, $3 per improvement round; at most 6 pages, 20 claims | Keeps a runaway run cheap | `content_studio/config.py` |
+| Web search is DuckDuckGo (no key), region India; social media pages are skipped | Free and keyless for v1. Editor-supplied links are fetched first | `content_studio/tools.py` |
+| The MCP server and REST API run on your machine, not on Streamlit Cloud | Streamlit Cloud runs only the Streamlit app. Both connect to the same Supabase database, so they see the same stories | Host `api/main.py` on any Python host later |
+| The MCP server accepts only local host names by default | Protects against DNS-rebinding attacks while it runs locally | `api/main.py` when hosting it |
+| Demo mode when there is no `GROQ_API_KEY` | Every flow can be tried and tested without spending credit | `CONTENT_STUDIO_MOCK` |
+| The starter eval stories use invented sources | They test the agents' behaviour, not facts. Replace them with checked real stories in Phase 4 | `content_studio/evals/stories.json` |
+| One open improvement proposal at a time | One change per round, as in Harness² | `service.run_improvement` |
+| The app is protected by one shared password | Enough for a single owner-editor; real sign-in comes with more users | `APP_PASSWORD` |
 
 ## Backlog
 
-- [ ] Finalise the fixed article layout and its word limits
-- [ ] Define each agent's prompt, inputs and outputs
-- [ ] Define the run store record and the run states
-- [ ] Build the core pipeline and orchestrator
-- [ ] Build the Desk MCP server (`assign_story`, `get_run`, `list_runs`, `approve`, `rework`, `kill`)
-- [ ] Verify Opik covers tracing, evals, cost and feedback; set up self-hosted or cloud
-- [ ] Build the golden test set of Bangalore stories, plus a hold-out
-- [ ] Define the eval checks: claim sourcing, layout, risk flagging
-- [ ] Define the guardrails and their limits
-- [ ] Harness repo: file layout, run-to-commit pinning, rollback by revert
-- [ ] Improvement inbox: collect rework notes, kill reasons, failed evals and guardrail blocks
-- [ ] Improvement loop command: reference run, propose, probe, compose, blind select, check, pull request
-- [ ] Lessons per story type, read by the agents, with retire
+- [x] Fixed article layout and its word limits
+- [x] Each agent's prompt, inputs and outputs
+- [x] Run store record and run states
+- [x] Core pipeline and orchestrator
+- [x] MCP server and REST API (FastAPI)
+- [x] Opik tracing, with editor decisions as feedback scores (cloud)
+- [x] Starter test set of 5 stories plus a hold-out of 2
+- [x] Eval checks: claim sourcing, layout, risk flagging
+- [x] Guardrails and their limits
+- [x] Harness files: layout, run-to-version pinning (hash), revert per file
+- [x] Improvement inbox: rework notes, kill reasons, failed evals and guardrail blocks
+- [x] Improvement loop: reference run, propose, probe, compose, blind select, check, adopt (with optional pull request)
+- [x] Lessons per story type, read by the agents, with retire
+- [x] Web app with Desk and Control room (Overview, Improve, Harness, Lessons, Run trace, Evals)
+- [ ] Deploy to Streamlit Community Cloud with the Groq, Supabase and Opik keys
+- [ ] Replace the starter stories with checked real Bangalore stories; grow to 15–20
 - [ ] Feedback-to-test-set step: add a reworked or killed story to the test set
-- [ ] v2: web app with Desk and Control room tabs (Overview, Improve, Harness, Lessons, Run trace, Evals)
 - [ ] **Magazine skill:** once an article gets the go, convert it into a digital magazine page (blocked until the reference design is accessible)
 - [ ] Later: a separate City Editor agent to pitch stories

@@ -1,0 +1,5 @@
+- Search with the story topic plus "Bengaluru" or "Bangalore".
+- Prefer official sources: the civic body, the state government, the police, the courts, the metro and transport bodies.
+- After official sources, prefer established news outlets.
+- Skip social media posts unless the story is about the post itself.
+- Use the links the editor supplied first.

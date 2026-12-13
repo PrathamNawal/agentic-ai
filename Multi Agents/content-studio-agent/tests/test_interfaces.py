@@ -1,0 +1,61 @@
+"""The REST API, the MCP server and the Streamlit app are thin layers over the same core."""
+
+import asyncio
+from pathlib import Path
+
+import pytest
+from fastapi.testclient import TestClient
+
+APP = str(Path(__file__).resolve().parents[1] / "streamlit_app.py")
+
+
+@pytest.fixture(scope="module")
+def c():
+    """One client for the module: the MCP session manager starts once per process."""
+    from api.main import app
+
+    with TestClient(app, base_url="http://127.0.0.1:8000") as tc:
+        yield tc
+
+
+def test_rest_assign_and_rule_errors(c):
+    assert c.get("/health").json()["mock"] is True
+    run = c.post("/api/runs", json={"topic": "BBMP desilting of stormwater drains", "domain": "civic"}).json()
+    r = c.get(f"/api/runs/{run['id']}").json()
+    assert r["state"] == "awaiting_approval"  # background task ran
+    assert c.post(f"/api/runs/{r['id']}/approve", json={}).status_code == 409
+    assert c.post("/api/runs", json={"topic": "BBMP drains", "domain": "sports"}).status_code == 422
+    assert c.get("/api/runs/r-nope").status_code == 404
+
+
+def test_rest_token(c, monkeypatch):
+    monkeypatch.setenv("CONTENT_STUDIO_API_TOKEN", "s3cret")
+    assert c.get("/api/runs").status_code == 401
+    assert c.get("/api/runs", headers={"Authorization": "Bearer s3cret"}).status_code == 200
+    assert c.post("/mcp/", json={}).status_code == 401
+
+
+def test_mcp_tools_listed_and_callable():
+    from api.mcp_server import mcp
+
+    names = {t.name for t in asyncio.run(mcp.list_tools())}
+    assert {"assign_story", "get_story", "approve_story", "rework_story", "kill_story", "acknowledge_flag", "list_failures"} <= names
+    out = asyncio.run(mcp.call_tool("assign_story", {"topic": "Namma Metro purple line delays", "domain": "transport"}))
+    assert "awaiting_approval" in str(out)
+
+
+def test_mcp_over_http(c):
+    h = {"Accept": "application/json, text/event-stream", "Content-Type": "application/json"}
+    init = {"jsonrpc": "2.0", "id": 1, "method": "initialize",
+            "params": {"protocolVersion": "2025-06-18", "capabilities": {}, "clientInfo": {"name": "t", "version": "1"}}}
+    assert c.post("/mcp/", json=init, headers=h).status_code == 200
+    res = c.post("/mcp/", json={"jsonrpc": "2.0", "id": 2, "method": "tools/list"}, headers=h | {"MCP-Protocol-Version": "2025-06-18"})
+    assert res.status_code == 200 and "approve_story" in res.text
+
+
+def test_streamlit_app_renders():
+    from streamlit.testing.v1 import AppTest
+
+    at = AppTest.from_file(APP, default_timeout=60).run()
+    assert not at.exception
+    assert any("Demo mode" in i.value for i in at.info)
