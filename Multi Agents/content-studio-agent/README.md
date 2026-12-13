@@ -166,7 +166,7 @@ pip install -r requirements.txt
 streamlit run streamlit_app.py
 ```
 
-With no `GROQ_API_KEY` the app runs in **demo mode**: offline stand-in agents work on sample sources, so every flow, including the improvement loop, can be tried for free. Data goes to a local SQLite file. All settings are listed in [.env.example](.env.example).
+With no Groq key (in the sidebar or in `GROQ_API_KEY`) the app runs in **demo mode**: offline stand-in agents work on sample sources, so every flow, including the improvement loop, can be tried for free. Data goes to a local SQLite file. All settings are listed in [.env.example](.env.example).
 
 The REST API and MCP server:
 
@@ -178,7 +178,7 @@ uvicorn api.main:app --port 8000
 - MCP (streamable HTTP): `http://127.0.0.1:8000/mcp/`. For an MCP client that launches a command, use `python -m api.mcp_stdio`.
 - Add it to Claude Code: `claude mcp add --transport http content-studio http://127.0.0.1:8000/mcp/`
 
-Tests (24, all in demo mode):
+Tests (28, all in demo mode):
 
 ```bash
 python -m pytest -q
@@ -196,18 +196,16 @@ python -m pytest -q
 5. Deploy. The URL looks like `https://<name>.streamlit.app`.
 
 ```toml
-GROQ_API_KEY = "..."
-DATABASE_URL = "postgresql://postgres.<ref>:<password>@aws-0-<region>.pooler.supabase.com:5432/postgres"
+DATABASE_URL = "postgresql://postgres.<project-ref>:<password>@aws-0-<region>.pooler.supabase.com:5432/postgres"
 OPIK_API_KEY = "..."
 OPIK_WORKSPACE = "..."
 OPIK_PROJECT_NAME = "content-studio"
-APP_PASSWORD = "..."
 # Optional: a draft PR for every adopted harness change
 GITHUB_TOKEN = "..."
 GITHUB_REPO = "prathamnawal/agentic-ai"
 ```
 
-`APP_PASSWORD` is required once `GROQ_API_KEY` is set: a public Streamlit app can be opened by anyone with the link, and every story spends your Groq credit, so the app refuses to start without one.
+**The Groq key is entered in the app, not in the secrets.** Each person pastes their own key in the sidebar. It is kept only for their browser session and is never saved or logged; without one, the app runs in demo mode. Because nobody can spend your credit, `APP_PASSWORD` is optional. Set it if you don't want strangers with the link editing the harness or the stories. If you do put a `GROQ_API_KEY` in the secrets, every visitor uses it, and the app then refuses to start without `APP_PASSWORD`.
 
 ## Code
 

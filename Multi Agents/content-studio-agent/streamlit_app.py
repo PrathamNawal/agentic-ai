@@ -17,7 +17,7 @@ import streamlit as st
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from content_studio import service  # noqa: E402
-from content_studio.config import DOMAINS, get_settings  # noqa: E402
+from content_studio.config import DOMAINS, get_settings, use_session_groq_key  # noqa: E402
 from content_studio.harness import InvalidEdit  # noqa: E402
 from content_studio.orchestrator import article_text  # noqa: E402
 from content_studio.state import MAX_REWORKS, TransitionError  # noqa: E402
@@ -34,14 +34,41 @@ STATE_LABEL = {
 
 # ---------------------------------------------------------------- access
 
+def groq_key_box():
+    """Each person brings their own Groq key. It stays in this browser session only."""
+    use_session_groq_key(st.session_state.get("groq_key"))
+    s = get_settings()
+    with st.sidebar:
+        if s.groq_key_source == "server":
+            st.caption("Agents: real (the app's own Groq key).")
+            return
+        st.markdown("**Groq API key**")
+        if s.groq_key_source == "session":
+            st.caption("Real agents are on, with your key. It is kept only for this browser session and never saved.")
+            if st.button("Forget my key", use_container_width=True):
+                st.session_state.pop("groq_key", None)
+                st.rerun()
+            return
+        with st.form("groq-key", clear_on_submit=True):
+            key = st.text_input("Key", type="password", placeholder="gsk_...", label_visibility="collapsed")
+            if st.form_submit_button("Use real agents", use_container_width=True):
+                if not key.strip().startswith("gsk_"):
+                    st.error("A Groq key starts with gsk_. Create one at console.groq.com/keys.")
+                else:
+                    st.session_state.groq_key = key.strip()
+                    st.rerun()
+        st.caption("Without a key the app runs in demo mode. Your key stays in this browser session only: it is never saved or logged.")
+
+
 def gate() -> bool:
     s = get_settings()
     pw = s.app_password
     if not pw:
-        if s.mock:
-            return True  # demo mode spends nothing, so it may run open
+        if s.groq_key_source != "server":
+            return True  # nobody can spend the app owner's credit, so it may run open
         st.title("Content Studio")
-        st.error("Set APP_PASSWORD in the app's secrets. The real agents spend your Groq credit, so the app will not run without a password.")
+        st.error("Set APP_PASSWORD in the app's secrets. The app's own Groq key would let anyone with the link spend your credit, "
+                 "so it will not run without a password. Or remove GROQ_API_KEY from the secrets and let each person enter their own key.")
         return False
     if st.session_state.get("authed"):
         return True
@@ -76,8 +103,8 @@ def act(fn, *args, ok: str = "", **kwargs):
 def banner():
     s = get_settings()
     if s.mock:
-        st.info("**Demo mode.** No GROQ_API_KEY is set, so the agents are offline stand-ins working on sample sources. "
-                "Every flow works; the writing is not real. Add the key in the app's secrets to use the real agents.", icon="🧪")
+        st.info("**Demo mode.** The agents are offline stand-ins working on sample sources. Every flow works; the writing is not real. "
+                "Enter your Groq API key in the sidebar to use the real agents.", icon="🧪")
 
 
 # ---------------------------------------------------------------- Desk
@@ -458,6 +485,7 @@ def database_ok() -> bool:
     return True
 
 
+groq_key_box()
 if gate() and database_ok():
     nav = st.navigation([st.Page(desk, title="Desk", icon="📰", default=True), st.Page(control_room, title="Control room", icon="🛠️")])
     nav.run()

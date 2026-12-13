@@ -7,6 +7,7 @@ start without them and run in mock mode.
 from __future__ import annotations
 
 import os
+from contextvars import ContextVar
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -53,9 +54,19 @@ def _secret(name: str) -> str | None:
     return None
 
 
+# A Groq key the person typed into the web app. It lives only for their browser
+# session (set again on every Streamlit rerun), and is never stored or logged.
+_session_groq_key: ContextVar[str | None] = ContextVar("session_groq_key", default=None)
+
+
+def use_session_groq_key(key: str | None) -> None:
+    _session_groq_key.set((key or "").strip() or None)
+
+
 @dataclass(frozen=True)
 class Settings:
     groq_api_key: str | None
+    groq_key_source: str  # "server" (env or secrets), "session" (typed in the app) or "" (none: demo mode)
     agent_model: str
     improver_model: str
     database_url: str
@@ -71,10 +82,13 @@ class Settings:
 
 
 def get_settings() -> Settings:
-    groq = _secret("GROQ_API_KEY")
+    server_key = _secret("GROQ_API_KEY")
+    groq = server_key or _session_groq_key.get()
+    source = "server" if server_key else ("session" if groq else "")
     mock_flag = (_secret("CONTENT_STUDIO_MOCK") or "").lower() in ("1", "true", "yes")
     return Settings(
         groq_api_key=groq,
+        groq_key_source=source,
         agent_model=_secret("AGENT_MODEL") or "llama-3.3-70b-versatile",
         improver_model=_secret("IMPROVER_MODEL") or "openai/gpt-oss-120b",
         database_url=_secret("DATABASE_URL") or f"sqlite:///{PROJECT_DIR / 'content_studio.db'}",

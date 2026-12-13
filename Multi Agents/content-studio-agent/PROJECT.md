@@ -154,7 +154,9 @@ Made during the build, so that you only had to decide the big things. Change any
 | Demo mode when there is no `GROQ_API_KEY` | Every flow can be tried and tested without spending credit | `CONTENT_STUDIO_MOCK` |
 | The starter eval stories use invented sources | They test the agents' behaviour, not facts. Replace them with checked real stories in Phase 4 | `content_studio/evals/stories.json` |
 | One open improvement proposal at a time | One change per round, as in Harness² | `service.run_improvement` |
-| The app is protected by one shared password, required whenever real agents are on | Enough for a single owner-editor; real sign-in comes with more users | `APP_PASSWORD` |
+| Each person enters their own Groq key in the web app; it lives only in their browser session | Your credit can't be spent by anyone with the link, and no key sits in the app's secrets | Sidebar of the web app |
+| The app password is optional with session keys, and required if a Groq key is put in the secrets | With a shared server key, the link alone would spend your credit | `APP_PASSWORD` |
+| Without a password, anyone with the link can see stories and edit the shared harness | Acceptable while the link is private; set `APP_PASSWORD` before sharing it | `APP_PASSWORD` |
 | Source links are fetched only from public addresses, with each redirect re-checked and at most 2 MB read | Stops a link from reaching internal services | `content_studio/tools.py` |
 | The REST API answers only to `localhost` and `127.0.0.1` | Stops a web page from reaching it through DNS rebinding. Set `CONTENT_STUDIO_ALLOWED_HOSTS` and a token to host it | `api/main.py` |
 | Only the owner may change `shared/limits.json`; the improver may not | The evals score layout against these limits, so the improver could otherwise pass by moving them | `content_studio/harness.py` |

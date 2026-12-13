@@ -70,3 +70,36 @@ def test_cloud_entry_point_matches_and_renders():
     assert strip(deploy / "requirements.txt") == strip(Path(APP).parent / "requirements.txt"), "keep both requirements files in sync"
     at = AppTest.from_file(str(deploy / "streamlit_app.py"), default_timeout=60).run()
     assert not at.exception
+
+
+def test_groq_key_from_the_session_turns_on_real_agents(monkeypatch):
+    from content_studio import config
+
+    monkeypatch.delenv("CONTENT_STUDIO_MOCK")
+    assert config.get_settings().mock and config.get_settings().groq_key_source == ""
+    config.use_session_groq_key("gsk_test")
+    try:
+        s = config.get_settings()
+        assert not s.mock and s.groq_key_source == "session" and s.groq_api_key == "gsk_test"
+    finally:
+        config.use_session_groq_key(None)
+    assert config.get_settings().mock
+
+
+def test_app_is_open_without_password_when_no_server_key(monkeypatch):
+    from streamlit.testing.v1 import AppTest
+
+    monkeypatch.delenv("CONTENT_STUDIO_MOCK")
+    at = AppTest.from_file(APP, default_timeout=60).run()
+    assert not at.exception and not at.error
+    assert any("Desk" in t.value for t in at.title)
+    assert any(i.placeholder == "gsk_..." for i in at.sidebar.text_input)
+
+
+def test_app_needs_password_when_the_server_holds_a_key(monkeypatch):
+    from streamlit.testing.v1 import AppTest
+
+    monkeypatch.delenv("CONTENT_STUDIO_MOCK")
+    monkeypatch.setenv("GROQ_API_KEY", "gsk_server")
+    at = AppTest.from_file(APP, default_timeout=60).run()
+    assert any("APP_PASSWORD" in e.value for e in at.error)
