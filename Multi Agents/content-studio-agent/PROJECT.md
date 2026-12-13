@@ -61,7 +61,7 @@ Human (assign) → Researcher → Writer → Editor → Human (go / rework / kil
 
 ### Interfaces
 
-| Interface | For | Phase 1 | Phase 2 |
+| Interface | For | v1 | v2 |
 |---|---|---|---|
 | **Desk** | Editor: assign stories, review drafts with their sources and flags, go / rework / kill, later the magazine preview | MCP server, used from Claude, Claude Code or Gemini CLI | Tab in a web app |
 | **Control room** | Agent owner: watch a run live, inspect traces, cost, latency and guardrail hits, edit prompts, compare versions | Opik's own screens | Tab in the same web app |
@@ -102,7 +102,7 @@ Rules: change one thing per round; always compare on the same fixed test set; ke
 - Legal and sensitivity flagging sits with the Editor agent
 - The human holds the City Editor role and the final approval
 - Build the pipeline core first; interfaces are thin layers on top of it
-- Phase 1 uses an MCP server for the Desk and Opik's own screens for the Control room; a web app comes in phase 2, when the magazine skill needs a visual review screen
+- v1 uses an MCP server for the Desk and Opik's own screens for the Control room; a web app comes in v2, when the magazine skill needs a visual review screen
 - Evaluation, tracing, cost tracking, prompt versions and feedback are part of v1, not added later
 - Opik is the proposed observability and evals stack, pending verification
 
@@ -119,6 +119,6 @@ Rules: change one thing per round; always compare on the same fixed test set; ke
 - [ ] Define the guardrails and their limits
 - [ ] Prompt registry with version pinning per agent
 - [ ] Feedback-to-test-set step: add a reworked or killed story to the test set
-- [ ] Phase 2: web app with Desk and Control room tabs
+- [ ] v2: web app with Desk and Control room tabs
 - [ ] **Magazine skill:** once an article gets the go, convert it into a digital magazine page (blocked until the reference design is accessible)
 - [ ] Later: a separate City Editor agent to pitch stories

@@ -92,9 +92,9 @@ Human (owner) ──► Control room ┘         ▲
                                          └── Foundation layer: traces, evals, cost, guardrails, prompts, feedback
 ```
 
-### Interfaces by phase
+### Interfaces by version
 
-| | Phase 1 | Phase 2 |
+| | v1 | v2 |
 |---|---|---|
 | **Desk** | MCP server, used from Claude, Claude Code or Gemini CLI | Tab in a web app, with the magazine preview |
 | **Control room** | Opik's own screens | Tab in the same web app |
@@ -122,7 +122,7 @@ Run stories → Collect feedback → Change one prompt → Compare on test set �
 - **Fact-checking is merged into the Researcher** for v1, so every claim carries its source from the start.
 - **Legal and sensitivity flagging sits with the Editor agent**, not a separate agent.
 - **The human holds both editorial chairs:** assignment and final approval.
-- **Core first, interfaces on top:** an MCP server for the Desk and Opik's screens for the Control room in phase 1, then one web app in phase 2.
+- **Core first, interfaces on top:** an MCP server for the Desk and Opik's screens for the Control room in v1, then one web app in v2.
 - **Evals, tracing and cost tracking are in v1**, not added later.
 - **Opik is the proposed observability stack**, pending verification of what it covers.
 
@@ -130,13 +130,15 @@ Run stories → Collect feedback → Change one prompt → Compare on test set �
 
 ## Roadmap
 
+The phase-by-phase plan (Define → Design → Build → Evaluate → Operate → Expand) is in [PROJECT_PLAN.md](PROJECT_PLAN.md).
+
 - [ ] Finalise the fixed article layout and its word limits
 - [ ] Define each agent's prompt, inputs and outputs
 - [ ] Define the run store record and run states
 - [ ] Build the core pipeline, orchestrator and Desk MCP server
 - [ ] Set up Opik; build the golden test set and eval checks
 - [ ] Prompt registry with version pinning, and the feedback-to-test-set step
-- [ ] Phase 2: web app with Desk and Control room tabs
+- [ ] v2: web app with Desk and Control room tabs
 - [ ] **Magazine skill:** turn an approved article into a digital magazine page (blocked until the reference design is accessible)
 - [ ] Later: a separate City Editor agent to pitch stories
 
@@ -147,3 +149,4 @@ Run stories → Collect feedback → Change one prompt → Compare on test set �
 | File | Purpose |
 |---|---|
 | [PROJECT.md](PROJECT.md) | Project definition: scope, roles, pipeline, building blocks, decisions and backlog |
+| [PROJECT_PLAN.md](PROJECT_PLAN.md) | Phase-wise plan: goals, work, deliverables, exit gates, milestones and risks |
