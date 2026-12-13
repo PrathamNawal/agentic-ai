@@ -166,7 +166,7 @@ def _engine(url: str):
 # Plain-language causes for the usual Supabase connection errors.
 DB_HINTS = [
     ("password authentication failed", "The database password in DATABASE_URL is wrong. Copy it again, or reset it in Supabase (Project Settings → Database) to letters and numbers only."),
-    ("tenant/user", "The user or host doesn't match a Supabase project. Copy the whole Session pooler URI from Supabase → Connect: the user must be postgres.<your-project-ref> and the host must be your project's pooler host. The rest is unchanged."),
+    ("tenant/user", "The user or host doesn't match a Supabase project. Copy the whole Session pooler URI from Supabase → Connect: the user must be postgres.<your-project-ref> and the host must be your project's pooler host."),
     ("tenant or user not found", "The user or host doesn't match the project. With the Session pooler the user must be postgres.<project-ref>, and the host must be the pooler host shown in Supabase → Connect."),
     ("network is unreachable", "This is the Direct connection string, which uses IPv6 and Streamlit Cloud can't reach it. Use the Session pooler string from Supabase → Connect."),
     ("cannot assign requested address", "This is the Direct connection string, which uses IPv6 and Streamlit Cloud can't reach it. Use the Session pooler string from Supabase → Connect."),
