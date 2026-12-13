@@ -261,5 +261,5 @@ def test_bad_database_url_gives_a_plain_reason_without_the_password():
     msg = store.check_database("postgresql://postgres.abc:s3cretpw@127.0.0.1:1/postgres")
     assert msg and "s3cretpw" not in msg
     msg = store.check_database("postgresql://postgres:p@ss#word@db.x.supabase.co:5432/postgres")
-    assert "ss#word" not in msg and "word" not in msg.split("Database said:")[1]
+    assert "ss#word" not in msg and "Database said" not in msg  # raw error text could hold pieces of the password
     assert store.check_database() is None
