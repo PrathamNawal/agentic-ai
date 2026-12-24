@@ -36,9 +36,9 @@ def execute_tool(name, inputs):
         return f"Daily in {inputs['city']} ({inputs['style']}): Rs {budgets[inputs['style']]:,} all-in."
     return "Tool not found."
 
-def run_travel_agent(query, status_container):
-    messages = [{"role": "user", "content": query}]
-    while True:
+def run_travel_agent(history, status_container):
+    messages = [{"role": m["role"], "content": m["content"]} for m in history]
+    for _ in range(10):
         r = client.messages.create(
             model="claude-sonnet-4-6", max_tokens=1000,
             system="You are a travel assistant. Use tools to give accurate, specific answers.",
@@ -48,6 +48,8 @@ def run_travel_agent(query, status_container):
                 if hasattr(block, "text"):
                     return block.text
             return "Done."
+        if r.stop_reason != "tool_use":
+            return f"I could not finish that request (stopped: {r.stop_reason})."
         tool_results = []
         for block in r.content:
             if block.type == "tool_use":
@@ -62,6 +64,7 @@ def run_travel_agent(query, status_container):
             {"role": "assistant", "content": r.content},
             {"role": "user", "content": tool_results}
         ]
+    return "I stopped after 10 tool rounds. Try a narrower question."
 
 if "messages" not in st.session_state:
     st.session_state.messages = []
@@ -78,7 +81,7 @@ if query := st.chat_input("Where do you want to travel?"):
     with st.chat_message("assistant"):
         status = st.empty()
         with st.spinner("Thinking..."):
-            response = run_travel_agent(query, status)
+            response = run_travel_agent(st.session_state.messages, status)
         status.empty()
         st.markdown(response)
 
