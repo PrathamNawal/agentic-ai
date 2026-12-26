@@ -12,7 +12,7 @@ Owner of this plan: the engineering lead (Claude). The product owner decides dir
 | REST API and MCP server | Built (`server/`) |
 | Web app (Next.js: Desk, Control room) | Built and click-tested in demo mode |
 | Database (Supabase project `content-studio`, tables, row level security) | Exists; it had paused from inactivity and was restored |
-| Hosting | **Not live.** Vercel needs a token we don't have; moved to Render (see D-1) |
+| Hosting | **Live on Render**: https://content-studio-npg5.onrender.com (see D-1) |
 
 ## Phases
 
@@ -35,7 +35,8 @@ Owner of this plan: the engineering lead (Claude). The product owner decides dir
 ## Launch checklist
 
 - [x] Code merged with `main` (audit fixes included)
-- [ ] Supabase active, password reset, tables present
-- [ ] Render service created and healthy
-- [ ] Live smoke test passed
-- [ ] Link given to the owner
+- [x] Supabase active, app role created, tables present
+- [x] Render service created and healthy
+- [x] Live smoke test passed (story created in demo mode and saved to Supabase)
+- [x] Link given to the owner
+- [ ] Owner adds a Groq key in the app header (real agents)
