@@ -120,8 +120,8 @@ app = FastAPI(title="Content Studio API", version="1.0", lifespan=lifespan,
 # Only local host names by default, so a web page can't reach this API through DNS rebinding.
 # Set CONTENT_STUDIO_ALLOWED_HOSTS (comma-separated) when you host it elsewhere, and set a token.
 _hosts = [h.strip() for h in (os.environ.get("CONTENT_STUDIO_ALLOWED_HOSTS") or "localhost,127.0.0.1,testserver").split(",") if h.strip()]
-# Vercel gives each deployment its own host name; allow this project's own.
-_hosts += [h for h in (os.environ.get("VERCEL_URL"), os.environ.get("VERCEL_BRANCH_URL"), os.environ.get("VERCEL_PROJECT_PRODUCTION_URL")) if h]
+# Vercel and Render give each deployment its own host name; allow this project's own.
+_hosts += [h for h in (os.environ.get("RENDER_EXTERNAL_HOSTNAME"), os.environ.get("VERCEL_URL"), os.environ.get("VERCEL_BRANCH_URL"), os.environ.get("VERCEL_PROJECT_PRODUCTION_URL")) if h]
 app.add_middleware(TrustedHostMiddleware, allowed_hosts=_hosts)
 
 
@@ -360,3 +360,12 @@ def overview(days: int = 7):
 # Host names are already checked by TrustedHostMiddleware above, so the MCP layer's own list is off.
 app.mount("/mcp", mcp.streamable_http_app(streamable_http_path="/", stateless_http=True, json_response=True,
                                           transport_security=TransportSecuritySettings(enable_dns_rebinding_protection=False)))
+
+
+# The web app, exported by `STATIC_EXPORT=1 npm run build` into out/ (the Docker image does this).
+# Mounted last so /api, /mcp and /health win. On Vercel there is no out/ folder and Next.js serves the pages.
+_WEB = Path(__file__).resolve().parents[1] / "out"
+if _WEB.is_dir():
+    from starlette.staticfiles import StaticFiles
+
+    app.mount("/", StaticFiles(directory=_WEB, html=True), name="web")
