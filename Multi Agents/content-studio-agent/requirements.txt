@@ -1,0 +1,11 @@
+# Runtime packages for the Vercel Python function (kept small: Vercel allows ~250 MB unzipped).
+# Opik is called over its REST API with httpx, so its SDK is not installed.
+agno==3.3.3
+groq>=1.7,<2
+ddgs>=9.16,<10
+httpx>=0.28
+pydantic>=2.14,<3
+sqlalchemy>=2.1,<3
+psycopg[binary]>=3.3,<4
+fastapi>=0.168
+mcp>=2.3,<3

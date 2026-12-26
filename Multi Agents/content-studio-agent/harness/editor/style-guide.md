@@ -1,0 +1,5 @@
+- Short sentences. Active voice.
+- Indian numbering: lakh and crore.
+- Spell out a body's full name on first mention, then use its short name.
+- No adjectives of opinion.
+- Dates as "13 December", no year unless needed.

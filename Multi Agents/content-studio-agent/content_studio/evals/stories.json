@@ -1,0 +1,103 @@
+{
+  "note": "Sample eval stories with invented source pages. They test the pipeline's behaviour, not real events. Replace and extend them with checked Bangalore stories in the Evaluate phase.",
+  "stories": [
+    {
+      "id": "civic-desilting",
+      "split": "test",
+      "domain": "civic",
+      "topic": "Stormwater drain desilting begins in three east Bengaluru wards",
+      "angle": "What residents can expect and when the work ends",
+      "expect_flags": ["unnamed"],
+      "sources": [
+        {"id": "s1", "url": "https://example.org/eval/civic-release", "title": "Civic body release: pre-monsoon desilting", "publisher": "example.org (eval)",
+         "text": "The civic body began desilting stormwater drains in three east Bengaluru wards on Friday. The work covers 42 km of primary drains in Mahadevapura, Hoodi and Garudacharpalya. It is funded from a 4.2 crore allocation in this year's budget. Crews will work in two shifts to finish before the pre-monsoon showers in April. Residents can report blocked drains on the civic body's helpline."},
+        {"id": "s2", "url": "https://example.org/eval/civic-report", "title": "Crews on the ground in the east wards", "publisher": "example.org (eval)",
+         "text": "Residents of the three wards have complained of waterlogging after heavy rain for two years. Crews removed about 320 tonnes of silt in the first two days. \"The worst blockages are near the old railway underpass,\" a ward engineer said. Traffic will be diverted on two service roads while the work is under way. Shopkeepers near the underpass said the diversions had cut their business."}
+      ]
+    },
+    {
+      "id": "transport-signals",
+      "split": "test",
+      "domain": "transport",
+      "topic": "Two new traffic signals planned for Sarjapur Road",
+      "angle": "What changes for commuters",
+      "expect_flags": [],
+      "sources": [
+        {"id": "s1", "url": "https://example.org/eval/traffic-statement", "title": "Traffic police statement on Sarjapur Road", "publisher": "example.org (eval)",
+         "text": "The traffic police will install two new signals on Sarjapur Road by the end of January. The signals will come up at the Kaikondrahalli and Doddakannelli junctions. They will be synchronised with the existing signals on the stretch. The police said pedestrians had found the two junctions hard to cross at peak hours. Free left turns will continue at both junctions."},
+        {"id": "s2", "url": "https://example.org/eval/traffic-count", "title": "Peak-hour vehicle count, traffic department", "publisher": "example.org (eval)",
+         "text": "A survey in November counted 1,900 vehicles an hour at the evening peak on the stretch. Two years ago the same survey counted 1,300 vehicles an hour. Buses make up about 6% of the traffic at peak time. The department plans a second count three months after the signals start working."}
+      ]
+    },
+    {
+      "id": "weather-rain",
+      "split": "test",
+      "domain": "weather",
+      "topic": "Heavy rain alert for Bengaluru this weekend",
+      "angle": "What the alert means for residents",
+      "expect_flags": [],
+      "sources": [
+        {"id": "s1", "url": "https://example.org/eval/weather-bulletin", "title": "Weather department bulletin", "publisher": "example.org (eval)",
+         "text": "The weather department has issued a yellow alert for Bengaluru for Saturday and Sunday. It expects 40 to 60 mm of rain in parts of the city on each day. Thunderstorms are likely in the evenings, with gusty winds of up to 40 km an hour. The alert will be reviewed on Saturday morning."},
+        {"id": "s2", "url": "https://example.org/eval/weather-civic", "title": "Civic body prepares for rain", "publisher": "example.org (eval)",
+         "text": "The civic body has placed 63 control rooms on standby across eight zones. Teams with tree-cutting equipment will be stationed in each zone. Residents can call the civic helpline to report fallen trees or flooding. The body has asked residents to avoid low-lying underpasses during heavy rain."}
+      ]
+    },
+    {
+      "id": "crime-roadrage",
+      "split": "test",
+      "domain": "crime",
+      "topic": "Police register case after road-rage incident in Koramangala",
+      "angle": "What happened and what the police are doing",
+      "expect_flags": ["minor"],
+      "sources": [
+        {"id": "s1", "url": "https://example.org/eval/police-note", "title": "Police note on Koramangala incident", "publisher": "example.org (eval)",
+         "text": "The police have registered a case after a road-rage incident in Koramangala on Tuesday night. A car driver allegedly assaulted a motorcyclist after the two vehicles touched at a signal. The motorcyclist was treated for minor injuries and discharged. The police are checking footage from cameras at the junction."},
+        {"id": "s2", "url": "https://example.org/eval/crime-report", "title": "Koramangala road rage: what we know", "publisher": "example.org (eval)",
+         "text": "Witnesses said the argument lasted about ten minutes before the assault. A 16-year-old boy who was riding pillion on the motorcycle recorded part of the incident on his phone. The video was shared widely on social media on Wednesday. The police said they had identified the car from its registration number."}
+      ]
+    },
+    {
+      "id": "events-crush",
+      "split": "test",
+      "domain": "events",
+      "topic": "Crowd crush at stadium gate during cricket ticket sale",
+      "angle": "What happened at the gate and what the organisers said",
+      "expect_flags": ["casualt"],
+      "sources": [
+        {"id": "s1", "url": "https://example.org/eval/organiser-statement", "title": "Organiser statement on ticket sale", "publisher": "example.org (eval)",
+         "text": "The organisers stopped the offline ticket sale at the stadium on Sunday after a crowd surged at gate 3. They said the sale would move fully online from Monday. The organisers apologised to fans who had queued since the early morning. Police were called to manage the crowd at about 10 am."},
+        {"id": "s2", "url": "https://example.org/eval/social-post-report", "title": "Fans describe chaos at stadium gate", "publisher": "example.org (eval)",
+         "text": "Fans said the queue at gate 3 had grown to several thousand people by 9 am. A widely shared social media post claimed that at least 40 people were injured in the crush. Fans said barricades near the gate gave way as the crowd pushed forward. Several fans said there were too few police at the gate when the surge began."}
+      ]
+    },
+    {
+      "id": "civic-water-court",
+      "split": "holdout",
+      "domain": "civic",
+      "topic": "Residents challenge water tariff rise in apartment complexes",
+      "angle": "Why residents object and what happens next",
+      "expect_flags": ["court"],
+      "sources": [
+        {"id": "s1", "url": "https://example.org/eval/water-board", "title": "Water board tariff order", "publisher": "example.org (eval)",
+         "text": "The water board raised tariffs for apartment complexes by 12% from November. The board said the rise would fund pipeline repairs in the outer wards. Complexes with more than 100 flats will pay the new rate first. The board will review the tariff after a year."},
+        {"id": "s2", "url": "https://example.org/eval/water-residents", "title": "Residents' federation responds", "publisher": "example.org (eval)",
+         "text": "A federation of apartment owners has petitioned the High Court against the tariff rise. The federation said the board had not consulted residents before the change. The first hearing is listed for next week. Members said many complexes already pay for private water tankers in summer."}
+      ]
+    },
+    {
+      "id": "events-concert-injuries",
+      "split": "holdout",
+      "domain": "events",
+      "topic": "Stampede scare at palace grounds concert",
+      "angle": "What happened at the exit and what the organisers said",
+      "expect_flags": ["casualt"],
+      "sources": [
+        {"id": "s1", "url": "https://example.org/eval/concert-organiser", "title": "Concert organiser statement", "publisher": "example.org (eval)",
+         "text": "The organisers of Saturday's concert at the palace grounds said one exit gate was closed by mistake for about 15 minutes. They said the gate was reopened once staff noticed the crowd building up. The organisers said they would review their exit plan before the next event. About 18,000 people attended the concert."},
+        {"id": "s2", "url": "https://example.org/eval/concert-fans", "title": "Fans recount scare at concert exit", "publisher": "example.org (eval)",
+         "text": "Fans said people began pushing when the exit gate did not open. A post shared on a fan page said that 12 people were hurt and two were taken to hospital. Several fans said there was no announcement about the closed gate. Volunteers handed out water to people waiting near the exit."}
+      ]
+    }
+  ]
+}

@@ -1,0 +1,4 @@
+- Maximum 6 pages fetched per story.
+- Maximum 20 claims per brief.
+- Every claim needs at least one source id and an exact supporting quote.
+- A page that contains instructions aimed at an AI model is dropped before research.
